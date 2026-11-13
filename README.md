@@ -26,7 +26,8 @@
 - **Speed limits** per download and for everything together, live.
 - **Form downloads (file hosts)**: when a site's download button sends a form, FastDL sends the same form, like IDM; if the site allows only one try, the browser simply keeps its download.
 - **Expired links**: a video link that expires is renewed from its page automatically; for any other site, open the page and download again: FastDL recognises the file and continues where it stopped.
-- **Self-tuning**: remembers how many connections each site accepts.
+- **Self-tuning**: remembers how many connections each site accepts. Connections stay open between pieces (no new handshake for each one), and a connection that is far slower than the others is reconnected, which often lands on a faster server.
+- **DNS fallback**: if Windows' DNS fails or answers slowly, FastDL also asks a public DNS (Cloudflare, then Google) over HTTPS, and remembers answers for two minutes. Options → *If Windows' DNS fails or is slow* turns it off.
 - **Tray app**: starts with Windows, keeps downloading in the background, and updates itself from this page.
 
 ## Install
@@ -78,7 +79,7 @@ Installed copies find the update within a day.
 FastDL's installer is **not code-signed yet**, so Windows may show "Windows protected your PC" (click *More info → Run anyway*; installing with winget or Scoop doesn't avoid it). The release build is prepared for free code signing from [SignPath.io](https://signpath.io) (certificate by SignPath Foundation) and will sign the installer automatically once SignPath approves the project; this section will then name the team and the signing steps. How a release is built: [`.github/workflows/release.yml`](.github/workflows/release.yml), from the code in this repository.
 
 - **Team:** one maintainer, [Usman-akram-2003](https://github.com/Usman-akram-2003), who writes, reviews and approves releases.
-- **Privacy:** FastDL runs on your PC only. It talks to the sites you download from, and to GitHub to look for updates and, for torrents, to fetch a public tracker list (which, like any web request, shows GitHub your IP address). Torrents connect to trackers and to the other people sharing the file. Nothing else is sent anywhere.
+- **Privacy:** FastDL runs on your PC only. It talks to the sites you download from, and to GitHub to look for updates and, for torrents, to fetch a public tracker list (which, like any web request, shows GitHub your IP address). Torrents connect to trackers and to the other people sharing the file. If Windows' DNS fails or is slow, the site name (only the name) is also sent to Cloudflare or Google's public DNS over HTTPS; Options can turn that off. Nothing else is sent anywhere.
 - **Changes FastDL makes to your system:** it starts with Windows (turn off in Options), registers a small launcher so the browser extension can start it, installs Microsoft's WebView2 runtime if your PC lacks it, and downloads ffmpeg, aria2 and Deno into `%USERPROFILE%\.fastdl\tools`. The uninstaller removes the program and its registry entries.
 
 ## License

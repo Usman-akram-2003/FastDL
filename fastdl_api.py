@@ -133,7 +133,7 @@ class API(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "The cookies file wasn't found: give its full path, like C:/Users/you/cookies.txt"})
             new["cookies_browser"], new["cookies_file"] = browser, cfile
             new["skip_types"] = " ".join(re.findall(r"[a-z0-9]{1,8}", str(body.get("skip_types", o["skip_types"])).lower()))
-            for k in ("multilink", "ask_browser", "close_done"):
+            for k in ("multilink", "ask_browser", "close_done", "dns_fallback"):
                 new[k] = bool(body.get(k, o[k]))
             F.settings(**new)
             # no update_url here: the update address is only changed by hand in settings.json, because whoever

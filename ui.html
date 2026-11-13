@@ -398,6 +398,7 @@
           <input id="oCookieFile" spellcheck="false" autocomplete="off" placeholder="or a cookies.txt file (full path)" aria-label="cookies.txt file"></div>
           <small class="muted">Close Chrome, Edge or Brave first: they lock their cookies while they are open.</small></div>
         <label class="chk"><input type="checkbox" id="oMulti"> Use all internet connections at once (Wi-Fi + Ethernet + phone tethering)</label>
+        <label class="chk"><input type="checkbox" id="oDns"> If Windows' DNS fails or is slow, ask a public DNS (Cloudflare, Google) over HTTPS. Only the site name is sent.</label>
         <label class="chk"><input type="checkbox" id="oAuto"> Start FastDL with Windows</label>
         <label class="chk"><input type="checkbox" id="oCloseDone"> Close a download's window 10 seconds after it finishes</label>
       </fieldset>
@@ -1000,7 +1001,7 @@ $("bOptions").onclick = async () => {
   $("oFolder").placeholder = o.default_folder; $("oLimit").value = Math.round(o.global_limit / 1024);
   $("oMulti").checked = o.multilink; $("oAuto").checked = o.autostart; $("oAsk").checked = o.ask_browser;
   $("oSkipMb").value = o.skip_smaller_mb; $("oSkipTypes").value = o.skip_types; $("optErr").textContent = "";
-  $("oCloseDone").checked = o.close_done; $("oProxy").value = o.proxy;
+  $("oCloseDone").checked = o.close_done; $("oDns").checked = o.dns_fallback; $("oProxy").value = o.proxy;
   $("oCookieBrowser").value = o.cookies_browser; $("oCookieFile").value = o.cookies_file;
   $("oVersion").textContent = `This is FastDL ${o.version}.`; $("oUpdMsg").textContent = "";
   $("opt").showModal();
@@ -1023,7 +1024,7 @@ $("optForm").addEventListener("submit", async e => {
     conns: +$("oConns").value, max_active: +$("oActive").value, folder: $("oFolder").value.trim(),
     global_limit: Math.max(0, +$("oLimit").value || 0) * 1024, multilink: $("oMulti").checked, autostart: $("oAuto").checked,
     ask_browser: $("oAsk").checked, skip_smaller_mb: +$("oSkipMb").value || 0, skip_types: $("oSkipTypes").value,
-    close_done: $("oCloseDone").checked, proxy: $("oProxy").value.trim(),
+    close_done: $("oCloseDone").checked, dns_fallback: $("oDns").checked, proxy: $("oProxy").value.trim(),
     cookies_browser: $("oCookieBrowser").value, cookies_file: $("oCookieFile").value.trim() });
   if (!r.ok) { $("optErr").textContent = (await r.json()).error; return; }
   $("opt").close(); refresh();

@@ -3,7 +3,7 @@
 python fastdl.py               -> starts the app at http://127.0.0.1:9614
 python fastdl.py URL [folder]  -> download from the command line
 """
-import base64, datetime, functools, glob, hashlib, html.parser, http.client, ipaddress, json, os, queue, re, secrets, shutil, socket, subprocess, sys, threading, time, types
+import base64, contextlib, datetime, functools, glob, hashlib, html.parser, http.client, io, ipaddress, json, os, queue, re, secrets, shutil, socket, subprocess, sys, threading, time, types
 import urllib.error, urllib.parse, urllib.request, uuid, webbrowser
 from email.message import Message
 
@@ -147,6 +147,82 @@ def _tune_socket(s):
     return s
 
 
+DNS_FALLBACK = True   # Options: ask a public DNS over HTTPS when Windows' DNS fails or is slow
+DOH_SERVERS = ("https://1.1.1.1/dns-query", "https://8.8.8.8/resolve")  # by address: needs no DNS itself
+DNS_SLOW = 1.5        # seconds Windows' DNS may take before a public one is asked too
+DNS_KEEP = 120        # seconds an answer is remembered: a download opens dozens of connections to one host
+_dns_cache = {}       # host -> (valid until, [(family, ip), ...])
+
+
+def _is_ip(host):
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def doh_lookup(host):
+    """[(family, ip)] for host from a public DNS over HTTPS (JSON API). Only asked when Windows' own DNS failed or is
+    slow, and it only ever sees the host name."""
+    for server in DOH_SERVERS:
+        for qtype, family in ((1, socket.AF_INET), (28, socket.AF_INET6)):
+            try:
+                req = urllib.request.Request(f"{server}?name={urllib.parse.quote(host)}&type={qtype}", headers={"Accept": "application/dns-json"})
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    answer = json.load(r).get("Answer") or []
+                found = [(family, a["data"]) for a in answer if a.get("type") == qtype and _is_ip(a.get("data", ""))]
+                if found:
+                    return found
+            except Exception:
+                continue
+    return []
+
+
+def resolve(host, port):
+    """socket.getaddrinfo(host, port, 0, SOCK_STREAM) with two additions: answers are remembered for DNS_KEEP seconds,
+    and if Windows' DNS fails or takes over DNS_SLOW seconds, a public DNS over HTTPS answers too (first answer wins)."""
+    if _is_ip(host):
+        return socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    hit = _dns_cache.get(host)
+    ips = hit[1] if hit and hit[0] > time.monotonic() else None
+    if ips is None:
+        results = queue.Queue()
+
+        def system():
+            try:
+                results.put(("system", [(i[0], i[4][0]) for i in socket.getaddrinfo(host, 0, 0, socket.SOCK_STREAM)]))
+            except OSError as e:
+                results.put(("system", e))
+
+        def public():
+            found = doh_lookup(host)
+            results.put(("public", found or socket.gaierror(socket.EAI_NONAME, "no public DNS answer")))
+
+        threading.Thread(target=system, daemon=True).start()
+        asked, waiting, error = not DNS_FALLBACK, 1, None
+        while waiting:
+            try:
+                who, got = results.get(timeout=None if asked else DNS_SLOW)
+            except queue.Empty:  # Windows' DNS is slow: ask a public one as well and take whoever answers first
+                threading.Thread(target=public, daemon=True).start()
+                asked, waiting = True, waiting + 1
+                continue
+            waiting -= 1
+            if isinstance(got, Exception):
+                error = error or got
+                if not asked:  # it failed outright: no reason to wait
+                    threading.Thread(target=public, daemon=True).start()
+                    asked, waiting = True, waiting + 1
+                continue
+            ips = got
+            break
+        if ips is None:
+            raise error
+        _dns_cache[host] = (time.monotonic() + DNS_KEEP, ips)
+    return [(f, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (ip, port) if f == socket.AF_INET else (ip, port, 0, 0)) for f, ip in ips]
+
+
 def fast_connect(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None, **kw):
     """socket.create_connection that doesn't sit for minutes on a dead address. A site usually has several (IPv6 and
     IPv4, or a few servers) and the standard function tries them one after another, each for the whole timeout: one dead
@@ -154,14 +230,14 @@ def fast_connect(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address
     (at once when one fails) and the first to connect wins ("Happy Eyeballs", RFC 8305)."""
     host, port = address
     try:
-        infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+        infos = resolve(host, port)
     except socket.gaierror:
         return _tune_socket(_real_create_connection(address, timeout, source_address, **kw))  # the same error as ever
     if source_address:  # bound to one internet link: only addresses of its family can work
         v6 = ":" in source_address[0]
         infos = [i for i in infos if (i[0] == socket.AF_INET6) == v6]
-    if len(infos) <= 1:
-        return _tune_socket(_real_create_connection(address, timeout, source_address, **kw))
+    if len(infos) <= 1:  # by address: the name may only be known to the public DNS
+        return _tune_socket(_real_create_connection(infos[0][4][:2] if infos else address, timeout, source_address, **kw))
     families = {}
     for i in infos:
         families.setdefault(i[0], []).append(i)
@@ -541,6 +617,10 @@ def free_name(path):
     raise IOError("no free filename")
 
 
+class _Reconnect(Exception):
+    """A worker is told to drop its connection and reconnect (see Download._replace_slow); not an error."""
+
+
 class Download:
     measure = True  # speed from byte counts; Video/Torrent get it from their engine
     selected, files = None, ()  # torrents only: chosen file numbers, file list (saved with every download)
@@ -548,6 +628,7 @@ class Download:
     checksum = ""    # MD5 / SHA-1 / SHA-256 / SHA-512 the site lists for the file: checked once it's finished
     verified = None  # True = matches, False = doesn't, None = not checked (yet)
     validator = ""   # the server's ETag / Last-Modified for the file, saved with the resume data
+    SLOW_SCALE = 1.0  # time scale of _replace_slow's limits (tests use less)
 
     @property
     def page(self):
@@ -588,6 +669,7 @@ class Download:
         self.on_done = "nothing"  # Options on completion: one of ON_DONE
         self.limiter = self    # whose speed budget the connections spend (a video's streams share the video's)
         self._slot, self._slot_lock, self._booked_for = 0.0, threading.Lock(), 0
+        self._idle, self._conn_lock, self._nopool = {}, threading.Lock(), set()  # kept-alive connections by (link, server); urls urllib must handle
 
     def _limit(self, n):
         """Speed limiter: all connections book time slots in a shared budget, so the total stays under the
@@ -658,6 +740,7 @@ class Download:
                                   "FastDL recognises the file and continues where it stopped.")
                 break
         self.phase, self.active = "", 0
+        self._close_pool()
 
     def _refresh_link(self):
         """Link expired: ask the page for a fresh link to the *same* file, recognised by its size. A video site
@@ -881,7 +964,7 @@ class Download:
         self.done = size - self._left()
         self._samples = []  # resumed bytes arrived "instantly": counting them showed 1554 MB/s after a restart
         saved, allowed, grown = 0, 4, time.time()
-        began = grown
+        began, track = grown, {}
         tail = min(MIN_SPLIT, TAIL_SPLIT)
         while True:
             for k in [k for k, t in owned.items() if not t.is_alive()]:
@@ -907,6 +990,7 @@ class Download:
                         self.segs.append(seg)
                 spawn(seg)
             self.active = len(owned)
+            self._replace_slow(now, began, track)
             with self.lock:
                 self.done = size - self._left()
             if not owned or time.time() - saved > 1:
@@ -960,6 +1044,118 @@ class Download:
                 self._throttled, self._step = time.time(), 1
             return self.active > self.conns
 
+    # ---- connections kept alive between pieces ----
+    @staticmethod
+    def _proxied(scheme, host):
+        return bool(urllib.request.getproxies().get(scheme)) and not urllib.request.proxy_bypass(host)
+
+    def _take_conn(self, key, ip):
+        """(connection, reused): an idle kept-alive one to this server over this link, or a new one."""
+        with self._conn_lock:
+            idle = self._idle.get(key) or []
+            while idle:
+                conn, since = idle.pop()
+                if time.monotonic() - since < 10:  # servers close idle connections after a few seconds
+                    return conn, True
+                conn.close()
+        _, scheme, host, port = key
+        cls = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+        return cls(host, port, timeout=30, source_address=(ip, 0) if ip else None), False
+
+    def _give_conn(self, conn, response, key):
+        """Keep a connection for the next piece, but only if its response was read to the very end."""
+        if response.isclosed() and not response.will_close and conn.sock is not None:
+            with self._conn_lock:
+                idle = self._idle.setdefault(key, [])
+                if len(idle) < max(2, self.conns) and not self.stop.is_set():
+                    idle.append((conn, time.monotonic()))
+                    return
+        conn.close()
+
+    def _close_pool(self):
+        with self._conn_lock:
+            conns = [c for idle in self._idle.values() for c, _ in idle]
+            self._idle.clear()
+        for c in conns:
+            c.close()
+
+    @contextlib.contextmanager
+    def _range_response(self, url, ip, headers):
+        """The response to one range request. Connections are kept alive and reused for the next piece: a new one costs a
+        TCP and a TLS handshake each time (the last pieces are small, and a stolen half starts a whole new connection).
+        urllib still handles what a plain connection can't: a proxy, a redirect, an unusual address."""
+        parts = urllib.parse.urlsplit(url)
+        if not (parts.scheme in ("http", "https") and parts.hostname and not parts.username and url not in self._nopool
+                and not self._proxied(parts.scheme, parts.hostname)):
+            with opener(ip).open(urllib.request.Request(url, headers=headers), timeout=30) as r:
+                yield r
+            return
+        key = (ip, parts.scheme, parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
+        target = (parts.path or "/") + ("?" + parts.query if parts.query else "")
+        for attempt in (0, 1):
+            conn, reused = self._take_conn(key, ip)
+            try:
+                conn.request("GET", target, headers=headers)
+                response = conn.getresponse()
+                break
+            except (http.client.HTTPException, OSError) as e:
+                conn.close()
+                if reused and attempt == 0:
+                    continue  # it sat idle and the server closed it meanwhile: try a fresh connection
+                if isinstance(e, OSError):
+                    raise urllib.error.URLError(e) from e  # what urllib raises, so errors read the same
+                raise
+        if 300 <= response.status < 400:  # a redirect: urllib follows it (and keeps cookies off other sites)
+            conn.close()
+            self._nopool.add(url)
+            with opener(ip).open(urllib.request.Request(url, headers=headers), timeout=30) as r:
+                yield r
+            return
+        if response.status >= 400:
+            conn.close()
+            raise urllib.error.HTTPError(url, response.status, response.reason, response.headers, io.BytesIO())
+        finished = False
+        try:
+            yield response
+            finished = True
+        finally:
+            if finished:
+                self._give_conn(conn, response, key)
+            else:
+                conn.close()
+
+    def _replace_slow(self, now, began, track):
+        """One connection far below the others is probably on a slow server node (a CDN gives some connections to a
+        congested one). Reconnecting it usually lands on a better one, and its piece carries on where it was.
+        Careful by design: sampled once a second over 3 s, needs 3+ receiving connections and a clear gap (under a
+        quarter of the median), never under a speed limit, one reconnect per 5 s, three per connection."""
+        x = self.SLOW_SCALE  # 1 in real use; tests shrink every time limit below
+        if now - track.get("sampled", 0) < x:
+            return
+        track["sampled"] = now
+        rows = track.setdefault("rows", {})
+        speeds, live = [], set()
+        for w in list(self.workers):
+            if not str(w.get("info", "")).startswith("Receiving"):
+                continue
+            live.add(id(w))
+            s = rows.setdefault(id(w), {"t": now, "b": w.get("got", 0), "since": now})
+            if now - s["t"] >= 3 * x:
+                s["v"], s["t"], s["b"] = (w.get("got", 0) - s["b"]) / (now - s["t"]), now, w.get("got", 0)
+            if "v" in s and now - s["since"] >= 4 * x:
+                speeds.append((s["v"], w))
+        for k in [k for k in rows if k not in live]:
+            del rows[k]
+        if (len(speeds) < 3 or now - began < 8 * x or now - track.get("restarted", 0) < 5 * x or self.limiter.limit or GLOBAL.limit
+                or self._left() < 4 * MIN_SPLIT):
+            return
+        median = sorted(v for v, _ in speeds)[len(speeds) // 2]
+        slowest_speed, slowest = min(speeds, key=lambda x: x[0])
+        if median >= 150_000 and slowest_speed < median / 4 and slowest.get("restarts", 0) < 3:
+            slowest["restart"], slowest["restarts"] = True, slowest.get("restarts", 0) + 1
+            track["restarted"] = now
+            rows.pop(id(slowest), None)
+
     def _worker(self, sources, part, seg, pool=(None,), k=0, row=None):
         if isinstance(sources, str):
             sources = [sources]
@@ -974,9 +1170,9 @@ class Download:
                 srcs = [s for s in sources if s not in self.bad_sources] or sources[:1]
                 url = srcs[(k + fails) % len(srcs)]  # mirrors: connection 1 on server A, 2 on server B ...
                 host = urllib.parse.urlparse(url).hostname if len(sources) > 1 else None
-                row["info"], row["via"] = "Connecting...", " · ".join(x for x in (host, ip) if x) or None
-                req = urllib.request.Request(url, headers={**self.headers, "Range": f"bytes={seg[0]}-{end}"})
-                with opener(ip).open(req, timeout=30) as r, open(part, "r+b") as f:
+                row["info"], row["via"], row["restart"] = "Connecting...", " · ".join(x for x in (host, ip) if x) or None, False
+                headers = {**self.headers, "Range": f"bytes={seg[0]}-{end}"}
+                with self._range_response(url, ip, headers) as r, open(part, "r+b") as f:
                     if r.status != 206:
                         raise IOError("server stopped accepting ranges")
                     content_range = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", r.headers.get("Content-Range", "").strip(), re.IGNORECASE)
@@ -985,6 +1181,8 @@ class Download:
                     row["info"] = "Receiving data..."
                     f.seek(seg[0])
                     while not self.stop.is_set() and seg[0] <= min(seg[1], end):
+                        if row.get("restart"):  # _replace_slow: this connection is far slower than the others
+                            raise _Reconnect()
                         chunk = r.read(self._read_size())
                         if not chunk:
                             raise IOError("connection closed early")
@@ -1001,6 +1199,9 @@ class Download:
                             f.seek(pos)
                             f.write(chunk[:take])
                 fails = 0  # finished this request; range_cap means the loop asks for the next one
+            except _Reconnect:
+                row["info"] = "Switching to a faster connection..."  # the piece's progress is kept; not a failure
+                continue
             except Exception as e:
                 err = e
                 code = getattr(e, "code", None)
@@ -2174,7 +2375,7 @@ M = Manager()
 
 OPTIONS_DEFAULT = {"conns": 8, "max_active": 3, "folder": "", "global_limit": 0, "multilink": True,
                    "ask_browser": True, "skip_smaller_mb": 0, "skip_types": "jpg jpeg png gif webp svg ico bmp",
-                   "close_done": True, "proxy": "", "cookies_browser": "", "cookies_file": ""}
+                   "close_done": True, "dns_fallback": True, "proxy": "", "cookies_browser": "", "cookies_file": ""}
 
 
 def options():
@@ -2186,8 +2387,9 @@ def options():
 
 def apply_options():
     """Options take effect at once: new downloads, the queue, the global speed limit, the links switch."""
-    global CONNS, MAX_ACTIVE, DEFAULT_FOLDER, MULTILINK
+    global CONNS, MAX_ACTIVE, DEFAULT_FOLDER, MULTILINK, DNS_FALLBACK
     o = options()
+    DNS_FALLBACK = bool(o["dns_fallback"])
     CONNS, MAX_ACTIVE, MULTILINK, GLOBAL.limit = o["conns"], o["max_active"], o["multilink"], o["global_limit"]
     set_proxy(o["proxy"] if proxy_ok(o["proxy"]) else "")
     DEFAULT_FOLDER = o["folder"] or o["default_folder"]
