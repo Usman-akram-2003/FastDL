@@ -411,9 +411,8 @@
       </fieldset>
       <fieldset class="optsec">
         <legend>Updates</legend>
-        <div class="field"><label for="oUpdUrl">Update address (latest.json, https only). <span id="oVersion"></span></label>
-          <div class="row"><input id="oUpdUrl" spellcheck="false" placeholder="https://.../latest.json">
-          <button type="button" class="btn" id="oCheck">Check now</button></div></div>
+        <div class="field"><label for="oCheck"><span id="oVersion"></span></label>
+          <div class="row"><button type="button" class="btn" id="oCheck">Check for updates</button></div></div>
         <small class="muted" id="oUpdMsg"></small>
       </fieldset>
       <div class="derr" id="optErr"></div>
@@ -1003,15 +1002,14 @@ $("bOptions").onclick = async () => {
   $("oSkipMb").value = o.skip_smaller_mb; $("oSkipTypes").value = o.skip_types; $("optErr").textContent = "";
   $("oCloseDone").checked = o.close_done; $("oProxy").value = o.proxy;
   $("oCookieBrowser").value = o.cookies_browser; $("oCookieFile").value = o.cookies_file;
-  $("oUpdUrl").value = o.update_url; $("oVersion").textContent = `This is FastDL ${o.version}.`; $("oUpdMsg").textContent = "";
+  $("oVersion").textContent = `This is FastDL ${o.version}.`; $("oUpdMsg").textContent = "";
   $("opt").showModal();
 };
 $("oCheck").onclick = async () => {
   $("oUpdMsg").textContent = "Checking...";
-  await post("/api/settings", { update_url: $("oUpdUrl").value.trim() }); // check the address as typed
   const r = await (await post("/api/update/check")).json();
   $("oUpdMsg").textContent = r.error ? r.error : r.update?.version ? `FastDL ${r.update.version} is available: use "Update" in the status bar.`
-    : $("oUpdUrl").value.trim() ? `You have the newest version (${r.current}).` : "Enter an update address first.";
+    : `You have the newest version (${r.current}).`;
   refresh();
 };
 $("oBrowse").onclick = async () => {
@@ -1026,7 +1024,7 @@ $("optForm").addEventListener("submit", async e => {
     global_limit: Math.max(0, +$("oLimit").value || 0) * 1024, multilink: $("oMulti").checked, autostart: $("oAuto").checked,
     ask_browser: $("oAsk").checked, skip_smaller_mb: +$("oSkipMb").value || 0, skip_types: $("oSkipTypes").value,
     close_done: $("oCloseDone").checked, proxy: $("oProxy").value.trim(),
-    cookies_browser: $("oCookieBrowser").value, cookies_file: $("oCookieFile").value.trim(), update_url: $("oUpdUrl").value.trim() });
+    cookies_browser: $("oCookieBrowser").value, cookies_file: $("oCookieFile").value.trim() });
   if (!r.ok) { $("optErr").textContent = (await r.json()).error; return; }
   $("opt").close(); refresh();
 });

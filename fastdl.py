@@ -215,6 +215,16 @@ RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"
 _CLEAN_RE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 
+def folder_error(folder):
+    """Why this can't be a download folder, or None. A \\\\server\\share folder is refused: opening it makes Windows
+    send the user's login hash to that server. A mapped drive letter (Z:\\Downloads) is fine."""
+    if not os.path.isabs(folder):
+        return "The download folder must be a full path, like C:\\Downloads"
+    if re.match(r"[\\/]{2}", folder) and not re.match(r"[\\/]{2}[?.][\\/][A-Za-z]:", folder):
+        return "Network folders (\\\\server\\share) aren't allowed: map the share to a drive letter first, like Z:\\Downloads"
+    return None
+
+
 def clean(name):
     """Safe Windows filename."""
     name = _CLEAN_RE.sub("_", name or "").strip(". ")[:150]
@@ -2788,8 +2798,8 @@ class API(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 return self.send(400, {"error": "Numbers only, please"})
             folder = str(body.get("folder", o["folder"]) or "").strip()
-            if folder and not os.path.isabs(folder):
-                return self.send(400, {"error": "The download folder must be a full path, like C:\\Downloads"})
+            if folder and folder_error(folder):
+                return self.send(400, {"error": folder_error(folder)})
             new["folder"] = folder
             proxy = str(body.get("proxy", o["proxy"]) or "").strip()
             if not proxy_ok(proxy):
@@ -2806,11 +2816,8 @@ class API(BaseHTTPRequestHandler):
             for k in ("multilink", "ask_browser", "close_done"):
                 new[k] = bool(body.get(k, o[k]))
             settings(**new)
-            if "update_url" in body:
-                u = str(body["update_url"] or "").strip()
-                if u and not u.startswith("https://"):
-                    return self.send(400, {"error": "The update address must start with https://"})
-                settings(update_url=u)
+            # no update_url here: the update address is only changed by hand in settings.json, because whoever
+            # sets it chooses the installer FastDL downloads and runs (its hash comes from the same file)
             if "autostart" in body and os.name == "nt":
                 settings(autostart=bool(body["autostart"]))
                 set_autostart(bool(body["autostart"]))
@@ -2867,8 +2874,8 @@ class API(BaseHTTPRequestHandler):
             folder, filename = str(body.get("folder") or "").strip(), clean(str(body.get("filename") or ""))
             if not folder or not filename:
                 return self.send(400, {"error": "Choose where to save it"})
-            if not os.path.isabs(folder):
-                return self.send(400, {"error": "The download folder must be a full path, like C:\\Downloads"})
+            if folder_error(folder):
+                return self.send(400, {"error": folder_error(folder)})
             spec = DIALOGS.pop(p[2])
             if spec.get("window"):
                 try:
@@ -2911,8 +2918,8 @@ class API(BaseHTTPRequestHandler):
             return self.send(200, {"folder": browse(str(body.get("folder") or DEFAULT_FOLDER))})
         if p == ["api", "downloads"] and body.get("torrent"):  # .torrent file from the Add dialog
             folder = str(body.get("folder") or "").strip() or DEFAULT_FOLDER
-            if folder and not os.path.isabs(folder):
-                return self.send(400, {"error": "The download folder must be a full path, like C:\\Downloads"})
+            if folder and folder_error(folder):
+                return self.send(400, {"error": folder_error(folder)})
             try:
                 path = save_torrent(str(body["torrent"]), str(body.get("torrent_name") or ""))
             except (ValueError, TypeError):
@@ -2949,8 +2956,8 @@ class API(BaseHTTPRequestHandler):
             if checksum is None:
                 return self.send(400, {"error": "Checksum: paste the MD5, SHA-1, SHA-256 or SHA-512 the site shows"})
             folder = str(body.get("folder") or "").strip() or (cat_folder(cat) if cat else DEFAULT_FOLDER)
-            if folder and not os.path.isabs(folder):
-                return self.send(400, {"error": "The download folder must be a full path, like C:\\Downloads"})
+            if folder and folder_error(folder):
+                return self.send(400, {"error": folder_error(folder)})
             post, response = body.get("post"), None
             if post:  # form download: send the form now, while the browser's own download waits paused
                 try:

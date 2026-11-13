@@ -85,6 +85,21 @@ class ApiSecurityTests(unittest.TestCase):
         self.assertGreaterEqual(len(fastdl.TOKEN), 32)
         self.assertEqual(fastdl.load_token(), fastdl.TOKEN)
 
+    def test_network_folders_are_refused(self):
+        for bad in ("relative\\dir", "\\\\evil\\share", "//evil/share\\x", "\\\\evil.example@80\\dav"):
+            self.assertIsNotNone(fastdl.folder_error(bad), bad)
+        for good in ("C:\\Downloads", "Z:\\Mapped", "\\\\?\\C:\\long\\path"):
+            if os.name == "nt":
+                self.assertIsNone(fastdl.folder_error(good), good)
+        body = json.dumps({"folder": "\\\\evil\\share"}).encode()
+        self.assertEqual(self.status("POST", "/api/settings", {"X-FastDL": fastdl.TOKEN}, body), 400)
+
+    def test_update_address_cannot_be_set_through_the_api(self):
+        before = fastdl.options()["update_url"]
+        body = json.dumps({"update_url": "https://attacker.example/latest.json"}).encode()
+        self.assertEqual(self.status("POST", "/api/settings", {"X-FastDL": fastdl.TOKEN}, body), 200)
+        self.assertEqual(fastdl.options()["update_url"], before)
+
     @unittest.skipUnless(os.name == "nt", "the native launcher is PowerShell")
     def test_native_launcher_replies_with_the_key(self):
         # a listener on FastDL's port makes the script skip starting FastDL; stdout must be exactly one native message
