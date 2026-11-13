@@ -4,3 +4,5 @@ dist/
 test-downloads/
 *.pyc
 sandbox-results/
+.agents/
+skills-lock.json
