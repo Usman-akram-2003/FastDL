@@ -1,0 +1,354 @@
+"""FastDL's localhost HTTP API (the window, the browser extension and the progress/dialog windows talk to it).
+
+Split out of fastdl.py. It needs the app's state (the download manager M, settings, ...), and `import fastdl` here
+would load a second copy when FastDL runs as a script, so fastdl.py hands itself over: `fastdl_api.F = <that module>`.
+Everything of the app is read as F.<name> at request time, which also keeps test patches on `fastdl.X` working."""
+import base64
+import hmac
+import json
+import os
+import re
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+F = None  # the fastdl module, set by fastdl.py right after it imports this file
+
+
+class API(BaseHTTPRequestHandler):
+    def send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Frame-Options", "DENY")  # no other site may frame this page and click for the user
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def trusted(self, public=False):
+        """The Host check blocks DNS rebinding. Everything except the page itself (public) also needs FastDL's key:
+        a web page can't send the custom header (its CORS preflight is never answered) and can't read the key file,
+        and neither can another Windows user or a program running as someone else."""
+        if self.headers.get("Host") not in (f"127.0.0.1:{F.PORT}", f"localhost:{F.PORT}"):
+            return False
+        if public:
+            return True
+        origin = self.headers.get("Origin")  # browsers add it to cross-site requests; ours come from FastDL or the extension
+        if origin and not re.fullmatch(rf"(?:chrome|moz)-extension://[a-z0-9-]+|http://(?:127\.0\.0\.1|localhost):{F.PORT}", origin):
+            return False
+        return hmac.compare_digest(self.headers.get("X-FastDL", "").encode(), F.TOKEN.encode())
+
+    def do_GET(self):
+        if not self.trusted(public=urllib.parse.urlparse(self.path).path in ("/", "/logo.png")):
+            return self.send(403, {"error": "forbidden"})
+        if urllib.parse.urlparse(self.path).path == "/":  # also "/?progress=<id>": a download's own window
+            if F._UI_BYTES is None:
+                with open(F.UI_FILE, "rb") as f:
+                    F._UI_BYTES = f.read()
+            return self.send(200, F._UI_BYTES, "text/html; charset=utf-8")
+        if self.path == "/logo.png":  # header logo and page icon
+            if F._LOGO_BYTES is None:
+                with open(F.LOGO, "rb") as f:
+                    F._LOGO_BYTES = f.read()
+            return self.send(200, F._LOGO_BYTES, "image/png")
+        q = urllib.parse.urlparse(self.path).path.strip("/").split("/")
+        if q[:2] == ["api", "batch"] and len(q) == 3:
+            with F.BATCH_LOCK:
+                entry = F.BATCH_IMPORTS.pop(q[2], None)
+            if entry is None or time.monotonic() - entry[0] > 300:
+                return self.send(404, {"error": "These links expired; send them again from your browser"})
+            return self.send(200, {"urls": entry[1]})
+        if q[:2] == ["api", "dialog"] and len(q) == 3 and q[2] in F.DIALOGS:  # filling a Download File Info window
+            s = F.settings()
+            spec = F.DIALOGS[q[2]]
+            return self.send(200, {
+                "url": spec["page"], "filename": spec["filename"], "size": spec["size"], "ext": spec["ext"],
+                "size_approx": spec.get("size_approx", False),
+                "category": spec["category"], "categories": F.categories(),
+                "folders": {c: F.cat_folder(c) for c in F.categories()}, "remembered": sorted((s.get("cat_paths") or {})),
+                "recent": s.get("recent", [])})
+        if self.path == "/api/settings":
+            return self.send(200, F.options())
+        if self.path == "/api/categories":
+            return self.send(200, {"categories": F.categories(), "custom": F.categories()[len(F.BUILTIN_CATS):]})
+        if self.path == "/api/schedule":
+            waiting = sum(d.scheduled and d.status in ("paused", "error") for d in F.M.all())
+            return self.send(200, {**F.SCHEDULE_DEFAULT, **(F.settings().get("schedule") or {}), "waiting": waiting})
+        if self.path == "/api/update":
+            return self.send(200, {"current": F.APP_VERSION, "update": {k: v for k, v in F.UPDATE.items()},
+                                   "source": F.settings().get("update_url") or F.UPDATE_URL})
+        if self.path == "/api/power":
+            return self.send(200, {"pending": F.M.power_pending, "note": F.M.power_note})
+        if self.path == "/api/links":
+            return self.send(200, {"enabled": F.MULTILINK, "links": F.links()})
+        if self.path == "/api/downloads":
+            return self.send(200, [d.info() for d in F.M.all()])
+        self.send(404, {"error": "not found"})
+
+    def do_POST(self):
+        if not self.trusted():
+            return self.send(403, {"error": "forbidden"})
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= size <= F.MAX_BODY:  # a negative length would block reading until the client hangs up
+                return self.send(413, {"error": "request too large"})
+            body = json.loads(self.rfile.read(size) or b"{}")
+        except ValueError:
+            return self.send(400, {"error": "bad json"})
+        p = self.path.strip("/").split("/")
+        if p == ["api", "batch"]:
+            try:
+                return self.send(200, F.batch_import(body.get("urls") if isinstance(body, dict) else None))
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+        if p == ["api", "links"]:
+            F.MULTILINK = bool(body.get("enabled"))  # applies to downloads that start from now on
+            F.settings(multilink=F.MULTILINK)  # kept after a restart (it used to turn back ON every time)
+            return self.send(200, {"enabled": F.MULTILINK, "links": F.links()})
+        if p == ["api", "settings"]:  # Options
+            o, new = F.options(), {}
+            try:
+                new["conns"] = min(32, max(1, int(body.get("conns", o["conns"]))))
+                new["max_active"] = min(10, max(1, int(body.get("max_active", o["max_active"]))))
+                new["global_limit"] = max(0, int(body.get("global_limit", o["global_limit"])))
+                new["skip_smaller_mb"] = max(0.0, float(body.get("skip_smaller_mb", o["skip_smaller_mb"])))
+            except (TypeError, ValueError):
+                return self.send(400, {"error": "Numbers only, please"})
+            folder = str(body.get("folder", o["folder"]) or "").strip()
+            if folder and F.folder_error(folder):
+                return self.send(400, {"error": F.folder_error(folder)})
+            new["folder"] = folder
+            proxy = str(body.get("proxy", o["proxy"]) or "").strip()
+            if not F.proxy_ok(proxy):
+                return self.send(400, {"error": "Proxy: leave it empty, type none, or give it like http://127.0.0.1:8080"})
+            new["proxy"] = proxy
+            browser = str(body.get("cookies_browser", o["cookies_browser"]) or "").strip().lower()
+            if browser and browser not in F.COOKIE_BROWSERS:
+                return self.send(400, {"error": "Browser login: choose Firefox, Chrome, Edge or Brave"})
+            cfile = str(body.get("cookies_file", o["cookies_file"]) or "").strip().strip('"')
+            if cfile and not os.path.isfile(cfile):
+                return self.send(400, {"error": "The cookies file wasn't found: give its full path, like C:/Users/you/cookies.txt"})
+            new["cookies_browser"], new["cookies_file"] = browser, cfile
+            new["skip_types"] = " ".join(re.findall(r"[a-z0-9]{1,8}", str(body.get("skip_types", o["skip_types"])).lower()))
+            for k in ("multilink", "ask_browser", "close_done"):
+                new[k] = bool(body.get(k, o[k]))
+            F.settings(**new)
+            # no update_url here: the update address is only changed by hand in settings.json, because whoever
+            # sets it chooses the installer FastDL downloads and runs (its hash comes from the same file)
+            if "autostart" in body and os.name == "nt":
+                F.settings(autostart=bool(body["autostart"]))
+                F.set_autostart(bool(body["autostart"]))
+            F.apply_options()
+            return self.send(200, F.options())
+        if p == ["api", "schedule"]:
+            start, stop = str(body.get("start") or ""), str(body.get("stop") or "")
+            days = body.get("days")
+            if not F.HHMM.match(start) or (stop and not F.HHMM.match(stop)):
+                return self.send(400, {"error": "Times must look like 02:30"})
+            if not isinstance(days, list) or not days or not all(isinstance(x, int) and 0 <= x <= 6 for x in days):
+                return self.send(400, {"error": "Pick at least one day"})
+            sched = {"enabled": bool(body.get("enabled")), "start": start, "stop": stop, "days": sorted(set(days))}
+            F.settings(schedule=sched)
+            return self.send(200, sched)
+        if p in (["api", "schedule", "start"], ["api", "schedule", "stop"]):
+            F.M.run_schedule(p[2] == "start")
+            return self.send(200, {"ok": True})
+        if len(p) == 4 and p[:2] == ["api", "progress"] and p[3] in ("open", "close"):
+            if p[3] == "close":
+                F.close_progress(p[2])
+                return self.send(200, {"ok": True})
+            return self.send(200, {"window": F.open_progress(p[2])})  # False: no app window, page shows it inline
+        if p == ["api", "update", "check"]:
+            try:
+                found = F.check_update()
+            except Exception as e:
+                return self.send(200, {"current": F.APP_VERSION, "error": F.friendly_error(e)})
+            return self.send(200, {"current": F.APP_VERSION, "update": found or {}})
+        if p == ["api", "update", "install"]:
+            if not F.UPDATE.get("url"):
+                return self.send(400, {"error": "No update to install"})
+            threading.Thread(target=F.install_update, daemon=True).start()
+            return self.send(200, {"ok": True})
+        if p == ["api", "show"]:
+            F.show_window()
+            return self.send(200, {"ok": True})
+        if p == ["api", "categories"]:  # the dialog's + button: a category of your own
+            name = F.clean(str(body.get("name") or "")).strip()
+            if not name:
+                return self.send(400, {"error": "Type a name for the category"})
+            if name not in F.categories():
+                F.settings(categories=F.settings().get("categories", []) + [name])
+            return self.send(200, {"name": name, "categories": F.categories(), "folder": F.cat_folder(name)})
+        if len(p) == 4 and p[:2] == ["api", "dialog"] and p[3] in ("submit", "cancel") and p[2] in F.DIALOGS:
+            if p[3] == "cancel":
+                spec = F.DIALOGS.pop(p[2])
+                if spec.get("window"):
+                    try:
+                        threading.Timer(0.2, spec["window"].destroy).start()
+                    except Exception:
+                        pass
+                return self.send(200, {"ok": True})
+            folder, filename = str(body.get("folder") or "").strip(), F.clean(str(body.get("filename") or ""))
+            if not folder or not filename:
+                return self.send(400, {"error": "Choose where to save it"})
+            if F.folder_error(folder):
+                return self.send(400, {"error": F.folder_error(folder)})
+            spec = F.DIALOGS.pop(p[2])
+            if spec.get("window"):
+                try:
+                    threading.Timer(0.2, spec["window"].destroy).start()  # after this reply reaches the window
+                except Exception:
+                    pass
+            cat = str(body.get("category") or spec["category"])
+            s = F.settings()
+            if body.get("remember"):  # "Remember this path for <category>"
+                F.settings(cat_paths={**(s.get("cat_paths") or {}), cat: folder})
+            F.settings(recent=[folder] + [r for r in s.get("recent", []) if r != folder][:7])  # Save As history
+            later = bool(body.get("later"))
+            d = F.M.add(spec["url"], folder, spec["headers"], spec["kind"], spec["streams"], None, later, F.CONNS,
+                      spec["format"], str(body.get("desc") or ""), filename)
+            d.category = cat
+            if not later:
+                F.open_progress(d.id)
+            return self.send(200, d.info())
+        if p == ["api", "grab"]:  # site grabber: list the files a page links to
+            url = str(body.get("url", "")).strip()
+            if not url.startswith(("http://", "https://")):
+                return self.send(400, {"error": "Type the address of a web page (https://...)"})
+            try:
+                return self.send(200, {"links": F.grab_links(url, {"Cookie": str(body["cookie"])} if body.get("cookie") else {})})
+            except Exception as e:
+                return self.send(400, {"error": F.friendly_error(e)})
+        if len(p) == 4 and p[:2] == ["api", "downloads"] and p[3] == "checksum" and F.M.contains(p[2]):
+            d, value = F.M.get(p[2]), F.parse_checksum(body.get("checksum"))
+            if not d:
+                return self.send(404, {"error": "not found"})
+            if isinstance(d, F.Torrent):
+                return self.send(400, {"error": "Torrents are checked piece by piece by BitTorrent itself"})
+            if value is None:
+                return self.send(400, {"error": "That isn't an MD5, SHA-1, SHA-256 or SHA-512 checksum"})
+            d.checksum, d.verified = value, None
+            if d.status == "done":
+                threading.Thread(target=F.verify, args=(d,), daemon=True).start()
+            return self.send(200, d.info())
+        if p == ["api", "browse"]:
+            return self.send(200, {"folder": F.browse(str(body.get("folder") or F.DEFAULT_FOLDER))})
+        if p == ["api", "downloads"] and body.get("torrent"):  # .torrent file from the Add dialog
+            folder = str(body.get("folder") or "").strip() or F.DEFAULT_FOLDER
+            if folder and F.folder_error(folder):
+                return self.send(400, {"error": F.folder_error(folder)})
+            try:
+                path = F.save_torrent(str(body["torrent"]), str(body.get("torrent_name") or ""))
+            except (ValueError, TypeError):
+                return self.send(400, {"error": "That is not a valid .torrent file."})
+            d = F.M.add(path, folder, {}, "torrent", later=bool(body.get("later")))
+            if not body.get("later"):
+                F.open_progress(d.id)
+            return self.send(200, d.info())
+        if p in (["api", "downloads"], ["api", "formats"], ["api", "dialog"]):
+            url = str(body.get("url", "")).strip()
+            if not url.startswith(("http://", "https://", "magnet:")):
+                return self.send(400, {"error": "need an http(s) or magnet link"})
+            headers = {h: str(body[k]) for h, k in (("Referer", "referer"), ("Cookie", "cookie"), ("User-Agent", "ua")) if body.get(k)}
+            streams = [{"url": s["url"], "manifest": bool(s.get("manifest")), "isSegment": bool(s.get("isSegment"))} for s in body.get("streams") or []
+                       if isinstance(s, dict) and str(s.get("url", "")).startswith(("http://", "https://"))]
+            if p[1] == "formats":
+                return self.send(200, F.formats(url, headers, streams, body.get("title")))
+            if body.get("kind") in (None, "file") and url.startswith("http"):
+                old = F.M.match_expired(url, headers)  # the same file again, from a fresh link: continue it
+                if old:
+                    F.open_progress(old.id)
+                    return self.send(200, {**old.info(), "window": "resumed", "resumed": True})
+            if p[1] == "dialog":  # quality picked / browser download caught: ask the user first, like IDM
+                return self.send(200, {"window": F.open_dialog(F.dialog_spec(body, headers, streams))})
+            try:
+                conns = min(32, max(1, int(body.get("conns") or F.CONNS)))  # past 32 servers ban you, not speed you up
+            except (TypeError, ValueError):
+                return self.send(400, {"error": "conns must be a number"})
+            raw = body.get("mirrors") or []
+            raw = raw.split() if isinstance(raw, str) else raw  # the dialog's box: one link per line
+            mirrors = [m.strip() for m in raw if isinstance(m, str) and m.strip().startswith(("http://", "https://"))][:10]
+            cat = body.get("category") if body.get("category") in F.categories() else None
+            checksum = F.parse_checksum(body.get("checksum"))
+            if checksum is None:
+                return self.send(400, {"error": "Checksum: paste the MD5, SHA-1, SHA-256 or SHA-512 the site shows"})
+            folder = str(body.get("folder") or "").strip() or (F.cat_folder(cat) if cat else F.DEFAULT_FOLDER)
+            if folder and F.folder_error(folder):
+                return self.send(400, {"error": F.folder_error(folder)})
+            post, response = body.get("post"), None
+            if post:  # form download: send the form now, while the browser's own download waits paused
+                try:
+                    post = {"body": base64.b64encode(base64.b64decode(str(post.get("body", "")), validate=True)).decode(),
+                            "type": str(post.get("type") or "application/x-www-form-urlencoded")[:200]}
+                    probe_dl = F.Download(url, folder, headers)
+                    probe_dl.post = post
+                    response = probe_dl._open_post()
+                except Exception as e:  # e.g. a one-time form: the browser keeps its download
+                    return self.send(400, {"error": F.friendly_error(e)})
+                if response.geturl() == url and response.headers.get_content_type() == "text/html":
+                    response.close()  # the server answered with a page, not the file: leave it to the browser
+                    return self.send(400, {"error": "The site answered with a web page, not the file"})
+            d = F.M.add(url, folder, headers, body.get("kind"), streams,
+                      body.get("title"), bool(body.get("later")), conns,
+                      body.get("format") or None, str(body.get("desc") or ""), body.get("filename") or None, mirrors,
+                      post, response)
+            d.category, d.checksum = cat, checksum or d.checksum
+            if not body.get("quiet"):  # quiet: "Download all" / the site grabber add many at once: no pile of pop-ups
+                F.notify("Download started", body.get("filename") or d.name or urllib.parse.urlparse(url).hostname or url)
+                if not body.get("later"):
+                    F.open_progress(d.id)  # its own window pops up, like IDM's (also while FastDL sits in the tray)
+            return self.send(200, d.info())
+        if p == ["api", "power", "cancel"]:
+            F.M.cancel_power()
+            return self.send(200, {"ok": True})
+        if len(p) == 4 and p[:2] == ["api", "downloads"] and p[3] == "options" and F.M.contains(p[2]):
+            d = F.M.get(p[2])
+            if not d:
+                return self.send(404, {"error": "not found"})
+            try:
+                limit = None if body.get("limit") is None else max(0, int(body["limit"]))
+            except (TypeError, ValueError):
+                return self.send(400, {"error": "limit must be bytes per second"})
+            on_done = body.get("on_done")
+            if on_done is not None and on_done not in F.ON_DONE:
+                return self.send(400, {"error": f"on_done must be one of {', '.join(F.ON_DONE)}"})
+            sched = body.get("scheduled")
+            F.M.options(d, limit, on_done, None if sched is None else bool(sched))
+            return self.send(200, d.info())
+        if len(p) == 4 and p[:2] == ["api", "downloads"] and p[3] == "files" and F.M.contains(p[2]):
+            d = F.M.get(p[2])  # torrent: which files to download
+            if not d:
+                return self.send(404, {"error": "not found"})
+            known = {f["index"] for f in getattr(d, "files", ())}
+            sel = body.get("selected")
+            if not isinstance(d, F.Torrent) or not known:
+                return self.send(400, {"error": "This download has no file list"})
+            if not isinstance(sel, list) or not sel or not all(isinstance(i, int) and i in known for i in sel):
+                return self.send(400, {"error": "Pick at least one file"})
+            d.choose(sel)
+            return self.send(200, d.info())
+        if len(p) == 4 and p[:2] == ["api", "downloads"] and p[3] == "remove" and F.M.contains(p[2]):
+            d = F.M.get(p[2])
+            if d:
+                F.M.remove(d, files=bool(body.get("files")))  # files: "also delete the file from disk"
+            F.close_progress(p[2])
+            return self.send(200, {"ok": True})
+        if len(p) == 4 and p[:2] == ["api", "downloads"] and p[3] in ("pause", "resume", "folder") and F.M.contains(p[2]):
+            d = F.M.get(p[2])
+            if d:
+                getattr(F.M, p[3])(d)
+            return self.send(200, {"ok": True})
+        self.send(404, {"error": "not found"})
+
+    def log_message(self, *a):
+        pass
+
+
+class Server(ThreadingHTTPServer):
+    # Python's default (SO_REUSEADDR) lets a 2nd program on Windows bind the same port and steal requests;
+    # off, the port is ours alone, and "port taken" reliably means "FastDL is already running"
+    allow_reuse_address = False
+    daemon_threads = True
