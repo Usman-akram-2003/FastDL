@@ -90,8 +90,8 @@ filtering, user review before queueing, native/browser import paths, one-use
 tokens, API trust checks, declined browser handoffs, valid ranges, wrong range
 offset/end/total, malformed/missing range metadata, and empty truncated replies.
 They do not establish native IDM equivalence, relative throughput, or complete
-resumable-content identity. ETag-based same-length file-change detection and
-mirror content identity remain separate follow-up work.
+resumable-content identity (the later "Resume and mirror identity" change adds that check:
+a resumed file whose ETag or Last-Modified changed starts over, and mirrors must match the main link's first and last 4 KB).
 
 ### Observed results
 

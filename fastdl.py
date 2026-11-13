@@ -249,6 +249,19 @@ def probe(url, headers):
         time.sleep(1)
 
 
+class Probe(tuple):
+    """probe()'s answer, (final_url, name, size, ranged), plus .validator: which version of the file the server has."""
+    validator = ""
+
+
+def validator_of(headers):
+    """A strong ETag, else Last-Modified. A resumed download whose validator changed is a different file that
+    happens to be the same length, so it starts over instead of mixing two versions. (Servers behind a CDN can
+    disagree about ETags; then the cost is a restart, never a corrupt file.)"""
+    etag = headers.get("ETag", "").strip()
+    return etag if etag and not etag.startswith("W/") else headers.get("Last-Modified", "").strip()
+
+
 def _probe(url, headers):
     req = urllib.request.Request(url, headers={**headers, "Range": "bytes=0-0"})
     try:
@@ -264,12 +277,16 @@ def _probe(url, headers):
         m["content-disposition"] = r.headers.get("Content-Disposition", "")
         name = m.get_filename() or os.path.basename(urllib.parse.unquote(urllib.parse.urlparse(final).path))
         name = clean(name) or "download"
+        found = None
         if r.status == 206:
             total = r.headers.get("Content-Range", "").split("/")[-1]
             if total.isdigit():
-                return final, name, int(total), True
-        size = r.headers.get("Content-Length")
-        return final, name, int(size) if size and r.status == 200 else None, False
+                found = Probe((final, name, int(total), True))
+        if found is None:
+            size = r.headers.get("Content-Length")
+            found = Probe((final, name, int(size) if size and r.status == 200 else None, False))
+        found.validator = validator_of(r.headers)
+        return found
 
 
 _links = (0.0, [])
@@ -531,6 +548,7 @@ class Download:
     expired = False  # link stopped working (403/410): the same file from a fresh link continues this download
     checksum = ""    # MD5 / SHA-1 / SHA-256 / SHA-512 the site lists for the file: checked once it's finished
     verified = None  # True = matches, False = doesn't, None = not checked (yet)
+    validator = ""   # the server's ETag / Last-Modified for the file, saved with the resume data
 
     @property
     def page(self):
@@ -747,7 +765,9 @@ class Download:
                 if not self.stop.is_set():
                     os.replace(part, self.dest)
                 return
-        url, name, self.size, ranged = probe(self.url, self.headers)
+        found = probe(self.url, self.headers)
+        url, name, self.size, ranged = found
+        self.validator = found.validator
         self.ranged, self.phase = ranged, ""
         self._set_dest(name)
         part, meta = self.dest + ".fdpart", self.dest + ".fdl"
@@ -755,7 +775,7 @@ class Download:
             sources = [url]
             if self.mirrors:
                 self.phase = "Checking mirrors..."
-                sources += self._check_mirrors()
+                sources += self._check_mirrors(url)
                 self.phase = ""
             site = site_of(url)
             self.max_conns = self.conns
@@ -793,15 +813,31 @@ class Download:
         if self.size and self.done != self.size:
             raise IOError(f"incomplete: {self.done} of {self.size} bytes")
 
-    def _check_mirrors(self):
-        """Mirrors that serve the very same file: same size and split downloads allowed. Wrong ones
-        (a different version, an error page) are left out instead of corrupting the file."""
+    def _sample(self, url):
+        """The first and last 4 KB of the file at url, to tell two same-size files apart."""
+        out = b""
+        for a, b in ((0, min(self.size, 4096) - 1), (max(0, self.size - 4096), self.size - 1)):
+            req = urllib.request.Request(url, headers={**self.headers, "Range": f"bytes={a}-{b}"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                if r.status != 206:
+                    raise IOError("no range support")
+                out += r.read(b - a + 2)
+        return out
+
+    def _check_mirrors(self, main=None):
+        """Mirrors that serve the very same file: same size, split downloads allowed, and the same first and last
+        4 KB as the main link. Wrong ones (a different version, an error page) are left out instead of
+        corrupting the file."""
         good = {}
+        try:
+            reference = self._sample(main) if main else None
+        except Exception:
+            reference = None  # can't read the main link's bytes: size is all there is to compare
 
         def check(m):
             try:
                 final, _, size, ranged = probe(m, self.headers)
-                if ranged and size == self.size:
+                if ranged and size == self.size and (reference is None or self._sample(final) == reference):
                     good[m] = final
             except Exception:
                 pass  # mirror down or refusing: just not used
@@ -820,7 +856,8 @@ class Download:
         if os.path.exists(part) and os.path.exists(meta):
             with open(meta) as f:
                 m = json.load(f)
-            if m.get("size") == size:
+            saved = m.get("validator")  # missing in resume files from older versions: trust the size alone
+            if m.get("size") == size and (not saved or not self.validator or saved == self.validator):
                 self.segs = m["segs"]
         if not self.segs:
             n = max(1, min(self.conns, size // MIN_SPLIT))
@@ -905,7 +942,7 @@ class Download:
 
     def _save(self, meta):
         with self.lock:
-            data = json.dumps({"url": self.url, "size": self.size, "segs": self.segs})
+            data = json.dumps({"url": self.url, "size": self.size, "segs": self.segs, "validator": self.validator})
         with open(meta + ".tmp", "w") as f:
             f.write(data)
         os.replace(meta + ".tmp", meta)  # atomic, a crash never leaves half a resume file
