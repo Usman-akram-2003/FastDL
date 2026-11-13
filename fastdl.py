@@ -1651,7 +1651,35 @@ def detected_stream_items(streams):
              "ext": "mp4", "url": s["url"], "manifest": bool(s.get("manifest"))}]
 
 
+FORMATS_CACHE = {}  # (page url, stream urls) -> (when, result): a slow lookup isn't repeated for a couple of minutes
+FORMATS_CACHE_MIN, FORMATS_CACHE_TTL = 1.0, 120  # only lookups that took this long are kept; seconds they stay valid
+
+
+def warm_video_engine():
+    """Load yt-dlp and its ~1800 extractors now, in the background: the first quality lookup used to pay for it."""
+    try:
+        is_video_site("https://example.com/")
+    except Exception as e:
+        print("video engine warm-up:", e)
+
+
 def formats(url, headers=None, streams=(), title=None):
+    """Quality menu for the video button. The same page asked again (hover, then click; or two tabs) gets the
+    earlier answer instead of another 5-10 s lookup. Errors are never kept: they deserve a fresh try."""
+    key = (url, tuple(sorted({str(s.get("url")) for s in streams if isinstance(s, dict) and not s.get("isSegment")})))
+    hit = FORMATS_CACHE.get(key)
+    if hit and time.monotonic() - hit[0] < FORMATS_CACHE_TTL:
+        return hit[1]
+    began = time.monotonic()
+    result = _formats(url, headers, streams, title)
+    if not result.get("error") and result.get("items") and time.monotonic() - began >= FORMATS_CACHE_MIN:
+        for k in [k for k, v in FORMATS_CACHE.items() if time.monotonic() - v[0] >= FORMATS_CACHE_TTL]:
+            del FORMATS_CACHE[k]
+        FORMATS_CACHE[key] = (time.monotonic(), result)
+    return result
+
+
+def _formats(url, headers=None, streams=(), title=None):
     """Quality menu for the video button, IDM style: one entry per resolution, best stream for each,
     plus audio only. Each entry's 'format' is a yt-dlp format selector the download then uses."""
     result = {"title": title or "", "folder": DEFAULT_FOLDER, "items": []}
@@ -2684,6 +2712,7 @@ if __name__ == "__main__":
         threading.Thread(target=M.autosave, daemon=True).start()
         threading.Thread(target=scheduler, daemon=True).start()
         threading.Thread(target=update_checker, daemon=True).start()
+        threading.Thread(target=warm_video_engine, daemon=True).start()
         # Without the WebView2 runtime pywebview quietly falls back to Windows' ancient built-in engine, which can't
         # draw this UI at all (a blank, unstyled window). So: no window then; the UI opens in the browser instead,
         # and the runtime is installed in the background so the next start gets the real window.

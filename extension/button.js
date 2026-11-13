@@ -102,6 +102,7 @@
   const bar = $(".bar"), label = $(".label"), menu = $(".menu"), overlay = $(".overlay"), save = $("#fSave");
   const hidden = new WeakSet();
   let video = null, hideTimer = null, menuOpen = false, dlgOpen = false, info = null, pick = null, ctx = null;
+  let prefetchedPage = "", prefetchedAt = 0;
 
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const size = n => { const u = ["B", "KB", "MB", "GB"]; let i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; } return n.toFixed(i ? 2 : 0) + " " + u[i]; };
@@ -344,7 +345,7 @@
     if (v && !hidden.has(v) && v.offsetWidth > 160 && v.offsetHeight > 90) {
       clearTimeout(hideTimer);
       hideTimer = null;
-      if (v !== video) { video = v; label.textContent = "Download this video"; }
+      if (v !== video) { video = v; label.textContent = "Download this video"; prefetch(); }
       bar.style.display = "flex";
       place();
     } else if (video && !hideTimer) {
@@ -368,14 +369,16 @@
   const on = (sel, fn) => $(sel).addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); fn(e); });
 
   // ---- quality menu ----
-  let prefetchedPage = "", prefetchedAt = 0;
-  $(".main").addEventListener("pointerenter", () => {
+  // The lookup takes seconds, so it starts as soon as a video is hovered (not when its button is clicked):
+  // by the time the user decides, the qualities are usually ready. Cached for 30 s per page.
+  function prefetch() {
     if (prefetchedPage === location.href && Date.now() - prefetchedAt < 30000) return;
     prefetchedPage = location.href;
     prefetchedAt = Date.now();
     send({ type: "formats", pageUrl: location.href, src: video?.currentSrc,
       pageStreams: findPageStreams(), prefetch: true });
-  });
+  }
+  $(".main").addEventListener("pointerenter", prefetch);
   let menuRequest = 0;
   function closeMenu() { menuRequest++; menuOpen = false; menu.hidden = true; }
   on(".main", async () => {

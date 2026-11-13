@@ -90,4 +90,14 @@ vm.runInContext(fs.readFileSync('extension/background.js', 'utf8') +
   assert.deepEqual(sentKeys, ['key-1', 'key-2'], 'a refused key is renewed from the launcher and the request retried once');
   assert.equal(launcherAsks, 2);
   console.log('2 API key scenarios passed');
+  calls = 0;
+  const manifest = { url: 'https://cdn.example/master.m3u8', manifest: true };
+  const site = { pageUrl: 'https://videos.example/watch/1' };
+  await context.handlers.formats({ ...site, pageStreams: [manifest, { url: 'https://cdn.example/seg1.ts', isSegment: true }] }, tab);
+  await context.handlers.formats({ ...site, src: 'blob:https://videos.example/abc',
+    pageStreams: [manifest, { url: 'https://cdn.example/seg2.ts', isSegment: true }] }, tab);
+  assert.equal(calls, 1, 'chunks and blob sources that change while a video plays must not repeat the lookup');
+  await context.handlers.formats({ ...site, pageStreams: [manifest, { url: 'https://cdn.example/other.mp4' }] }, tab);
+  assert.equal(calls, 2, 'a newly found stream is a new question');
+  console.log('2 lookup-reuse scenarios passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

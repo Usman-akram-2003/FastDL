@@ -193,7 +193,10 @@ const HANDLERS = {
     // change continuously and must not invalidate a page's quality lookup.
     const youtube = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(new URL(m.pageUrl).hostname);
     const streams = youtube ? [] : [...(m.pageStreams || []), ...(await streamsOf(tab, m.src))];
-    const key = JSON.stringify([tab.id, m.pageUrl, youtube ? "" : m.src || "", [...new Set(streams.map(s => s.url))].sort()]);
+    // The same question must give the same key while the video plays: HLS/DASH chunks and blob: sources keep changing,
+    // and a new key meant a fresh 5-10 s lookup on every click.
+    const stable = streams.filter(s => !s.isSegment);
+    const key = JSON.stringify([tab.id, m.pageUrl, youtube || /^blob:/i.test(m.src || "") ? "" : m.src || "", [...new Set(stable.map(s => s.url))].sort()]);
     const previous = formatRequests.get(key);
     if (previous && Date.now() - previous.time < 60000) return previous.promise;
     const entry = { time: Date.now() };
