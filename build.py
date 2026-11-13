@@ -62,6 +62,7 @@ PyInstaller.__main__.run([
     "--add-data", os.path.join(HERE, "ui.html") + os.pathsep + ".",
     "--add-data", os.path.join(HERE, "assets", "logo.png") + os.pathsep + "assets",
     "--collect-submodules", "yt_dlp",  # ~1800 site extractors are imported by name at runtime
+    "--copy-metadata", "yt-dlp",       # compare the bundle against downloaded helper versions without importing either
     "--collect-all", "yt_dlp_ejs",     # YouTube challenge solver scripts (run with deno)
     "--hidden-import", "pystray._win32",  # tray backend, picked at runtime
     "--distpath", DIST,

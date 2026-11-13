@@ -15,6 +15,8 @@
 - **Browser button**: hover any video for *Download this video*; browser downloads go to FastDL with a *Download File Info* window first (folder, category, name). If FastDL is closed, the browser starts it.
 - **Many links at once**: paste a list (one link per line) in *Add URL → Add many links*, or write a pattern like `file[01-14].zip`; FastDL queues them all and runs a few at a time.
 - **Browser link batches**: right-click a page for *Download page links with FastDL*, or select links/text and choose *Download selected links with FastDL*. Review the collected links in *Add many links* before starting or scheduling them. Duplicate links are removed; each import supports up to 500 links.
+- **Tidier streamed videos**: new streamed downloads keep their temporary pieces in a hidden `.fastdl` folder inside the chosen download folder. Completed videos move into the normal folder; paused or failed downloads keep their pieces for resume. Missing fragments stop with an error instead of producing an incomplete movie.
+- **Quality sizes**: the video menu shows exact sizes where available and marks bitrate-based estimates with `≈`.
 - **Site grabber**: give it a web page and it lists the files the page links to (pdf, zip, images, videos); filter by type, tick what you want.
 - **Checksum check**: paste the MD5 / SHA-1 / SHA-256 / SHA-512 a site lists; FastDL tells you if the finished file doesn't match.
 - **Proxy**: Windows' proxy settings by default, or your own in Options (`http://user:pass@host:port`, or `none`).
@@ -60,8 +62,7 @@ pip install -r requirements.txt
 winget install Gyan.FFmpeg aria2.aria2 DenoLand.Deno
 python fastdl.py            # run it from source
 python test_fastdl.py       # tests (local servers; a few need the internet)
-# clean-PC install test: turn on Windows Sandbox, run build.py, double-click sandboxresh-pc.wsb, read sandbox-results
-eport.txt
+# clean-PC install test: turn on Windows Sandbox, run build.py, double-click sandbox\fresh-pc.wsb, read sandbox-results\report.txt
 python build.py             # dist\FastDL\ (app), dist\FastDL-Setup.exe, dist\latest.json
 python firefox.py           # dist\FastDL-Firefox.zip (the Firefox extension)
 ```

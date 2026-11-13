@@ -48,7 +48,28 @@ if os.path.isdir(_links_dir) and _links_dir.lower() not in os.environ.get("PATH"
 HOME = os.environ.get("FASTDL_HOME") or os.path.join(os.path.expanduser("~"), ".fastdl")
 PYLIB = os.path.join(os.path.expanduser("~"), ".fastdl", "pylib")  # newer yt-dlp from update_deps.py
 TOOLS_DIR = os.path.join(HOME, "tools")  # aria2c / ffmpeg / deno downloaded by FastDL itself (no winget needed)
-if FROZEN and os.path.isdir(os.path.join(PYLIB, "yt_dlp")):
+
+
+def newer_video_overlay(directory):
+    """An old downloaded helper must never downgrade a newer bundled extractor."""
+    import ast
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        bundled = version("yt-dlp")
+        # Read its literal version without importing/executing any overlay code.
+        with open(os.path.join(directory, "yt_dlp", "version.py"), encoding="utf-8-sig") as f:
+            tree = ast.parse(f.read())
+        external = next(ast.literal_eval(node.value) for node in tree.body
+                        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__version__" for t in node.targets))
+        def parts(value):
+            return tuple(map(int, value.split("."))) if isinstance(value, str) and re.fullmatch(r"\d+(?:\.\d+)+", value) else None
+        own, candidate = parts(bundled), parts(external)
+        return bool(own and candidate and candidate > own)
+    except (OSError, PackageNotFoundError, ValueError, SyntaxError, StopIteration, TypeError):
+        return False  # missing, incomplete, or unverifiable: use the bundled copy
+
+
+if FROZEN and os.path.isdir(os.path.join(PYLIB, "yt_dlp")) and newer_video_overlay(PYLIB):
     # YouTube breaks old yt-dlp versions, so the newer copy must win over the one frozen into the .exe.
     # A plain sys.path entry isn't enough: PyInstaller's importer still serves its frozen copies first,
     # mixing two versions (that broke every YouTube lookup: "Error -3 while decompressing data").
@@ -70,7 +91,7 @@ if FROZEN:
         sys.stdout = sys.stderr = open(os.path.join(HOME, "fastdl.log"), "a", encoding="utf-8", buffering=1)
 
 PORT = int(os.environ.get("FASTDL_PORT") or 9614)
-APP_VERSION = "1.13"  # bump for every release: build.py stamps it into the installer and latest.json
+APP_VERSION = "1.15"  # bump for every release: build.py stamps it into the installer and latest.json
 # where latest.json is published (Options can override): always the newest GitHub release
 UPDATE_URL = "https://github.com/Usman-akram-2003/FastDL/releases/latest/download/latest.json"
 CONNS = 8             # max connections per file (IDM's default; some servers ban more)
@@ -940,6 +961,51 @@ class Video(Download):
     measure = False
     parts = ()
 
+    def _work_folder(self):
+        # Same volume as the destination: finishing can rename instead of copying GB.
+        key = hashlib.sha256(str(self.id).encode()).hexdigest()[:16]
+        return os.path.abspath(os.path.join(self.folder, ".fastdl", key))
+
+    def _stream_temp_folder(self, output=None):
+        if output:
+            stem = os.path.splitext(output)[0]
+            patterns = [glob.escape(output) + ".part*", glob.escape(output) + ".ytdl",
+                        glob.escape(stem) + ".f*.part*", glob.escape(stem) + ".f*.ytdl"]
+            if any(glob.glob(pattern) for pattern in patterns):
+                return self.folder  # resume pre-update downloads where their parts already are
+        work = self._work_folder()
+        os.makedirs(work, exist_ok=True)
+        if os.name == "nt":
+            try:
+                import ctypes
+                root = os.path.dirname(work)
+                attrs = ctypes.windll.kernel32.GetFileAttributesW(root)
+                if attrs != -1:
+                    ctypes.windll.kernel32.SetFileAttributesW(root, attrs | 2)  # hidden
+            except (AttributeError, OSError):
+                pass
+        return work
+
+    def _cleanup_work_folder(self):
+        parent = os.path.abspath(os.path.join(self.folder, ".fastdl"))
+        work = self._work_folder()
+        if any(os.path.islink(p) or (hasattr(os.path, "isjunction") and os.path.isjunction(p)) for p in (parent, work)):
+            return
+        root = os.path.realpath(parent)
+        resolved = os.path.realpath(work)
+        # Delete only this job's directory, never the output folder or a linked target.
+        try:
+            contained = resolved != root and os.path.commonpath((root, resolved)) == root
+        except ValueError:
+            contained = False
+        if not contained:
+            return
+        try:
+            if os.path.isdir(work):
+                shutil.rmtree(work)
+        except OSError as e:
+            print("could not remove video temporary files:", e)
+
     def _rows(self):
         # both streams' connections in one table, labelled so video and audio can be told apart
         rows = [{**w, "info": f"{label}: {w['info']}"} for p, label in zip(self.parts, ("Video", "Audio"))
@@ -984,6 +1050,8 @@ class Video(Download):
             # is an endless playlist and the download sat at 0 B. Pure playlist links still download all.
             "noplaylist": True, **ytdlp_auth(),
             "concurrent_fragment_downloads": 16,  # HLS/DASH pieces at once (the last ones were crawling in, 8 at a time)
+            "continuedl": True, "keep_fragments": False,
+            "skip_unavailable_fragments": False,  # a missing scene is an error, not a completed movie
             "socket_timeout": 15, "retries": 5, "fragment_retries": 10,  # a stalled piece is retried in 15 s, not 20 x 3
             "ratelimit": self.limit or None,  # HLS/playlist path only; ponytail: fixed at start, the fast path follows changes live
             "http_headers": self.given,
@@ -1002,6 +1070,8 @@ class Video(Download):
                         fmts = info.get("requested_formats") or [info]
                         if info.get("_type") in ("playlist", "multi_video") or any(f.get("protocol") not in ("http", "https") for f in fmts):
                             self.phase = "Downloading with yt-dlp (stream in pieces)"
+                            output = None if info.get("_type") in ("playlist", "multi_video") else ydl.prepare_filename(info)
+                            ydl.params["paths"]["temp"] = self._stream_temp_folder(output)
                             ydl.process_ie_result(info, download=True)  # playlists, HLS/DASH fragments: yt-dlp, 8 fragments at once
                         else:
                             if self.dest and not os.path.isfile(self.dest):
@@ -1021,6 +1091,7 @@ class Video(Download):
                         raise
             if not self.stop.is_set() and self.dest and os.path.isfile(self.dest):
                 self.size = self.done = os.path.getsize(self.dest)  # the last progress tick can lag the finish
+                self._cleanup_work_folder()
         except Exception:
             if not self.stop.is_set():
                 raise
@@ -1489,6 +1560,18 @@ def looks_like_file(url):
     return any(ext in exts for exts in CAT_EXT.values()) or ext in ("bin", "dat", "img", "7z", "jar")
 
 
+def detected_stream_items(streams):
+    """Offer an actual playable source, never an individual HLS/DASH chunk."""
+    sources = [s for s in streams if isinstance(s, dict) and str(s.get("url", "")).startswith(("http://", "https://"))
+               and (s.get("manifest") or not (s.get("isSegment") or re.search(r"\.(?:ts|m4s)($|[?#])", s["url"], re.I)))
+               and (s.get("manifest") or not is_video_site(s["url"]))]
+    if not sources:
+        return [{"format": None, "label": "Best quality", "size": None, "ext": "mp4"}]
+    s = next((s for s in sources if s.get("manifest")), sources[0])
+    return [{"format": None, "label": "Detected video stream", "size": s.get("size") or None,
+             "ext": "mp4", "url": s["url"], "manifest": bool(s.get("manifest"))}]
+
+
 def formats(url, headers=None, streams=(), title=None):
     """Quality menu for the video button, IDM style: one entry per resolution, best stream for each,
     plus audio only. Each entry's 'format' is a yt-dlp format selector the download then uses."""
@@ -1501,7 +1584,7 @@ def formats(url, headers=None, streams=(), title=None):
                 with yt_dlp.YoutubeDL({"quiet": True, "noplaylist": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": headers or {}, **ytdlp_auth()}) as ydl:
                     info = ydl.extract_info(embed["url"], download=False)
                 result["title"] = info.get("title") or result["title"]
-                result["items"] = quality_items(info) + subtitle_items(info)
+                result["items"] = quality_items(info, probe_sizes=True) + subtitle_items(info)
                 return result
             except Exception:
                 pass
@@ -1512,14 +1595,14 @@ def formats(url, headers=None, streams=(), title=None):
                 hdr = {k: v for k, v in (headers or {}).items() if k != "Cookie"}  # the page's cookies are not for the CDN
                 with yt_dlp.YoutubeDL({"quiet": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": hdr, **ytdlp_auth()}) as ydl:
                     info = ydl.extract_info(manifest["url"], download=False)
-                found = quality_items(info)
+                found = quality_items(info, probe_sizes=True)
                 if len(found) > 1 or (found and found[0]["format"]):
                     result["items"] = found
                     return result
             except Exception as e:
                 if re.search(r" DRM ", str(e)):
                     result["error"] = friendly_error(e)
-        result["items"] = [{"format": None, "label": "Detected video stream", "size": streams[0].get("size") or None, "ext": "mp4"}]
+        result["items"] = detected_stream_items(streams)
         return result
     try:
         import yt_dlp
@@ -1527,21 +1610,75 @@ def formats(url, headers=None, streams=(), title=None):
             info = ydl.extract_info(url, download=False)
     except Exception as e:
         result["error"] = friendly_error(e)[:300]
-        if streams:
-            result["items"] = [{"format": None, "label": "Detected video stream", "size": streams[0].get("size") or None, "ext": "mp4"}]
-        else:
-            result["items"] = [{"format": None, "label": "Best quality", "size": None, "ext": "mp4"}]
+        result["items"] = [] if "DRM" in result["error"] else detected_stream_items(streams)
         return result
     result["title"] = info.get("title") or result["title"]
-    result["items"] = quality_items(info) + subtitle_items(info)
+    result["items"] = quality_items(info, probe_sizes=True) + subtitle_items(info)
     return result
 
 
-def quality_items(info):
+def format_size(f, info):
+    """Bytes and whether estimated; bitrate is in decimal kilobits per second."""
+    import math
+    def positive(value):
+        try:
+            number = float(value)
+            return number if math.isfinite(number) and number > 0 else 0
+        except (TypeError, ValueError, OverflowError):
+            return 0
+    exact = positive(f.get("filesize"))
+    if exact:
+        return int(exact), False
+    approximate = positive(f.get("filesize_approx"))
+    if approximate:
+        return int(approximate), True
+    duration = positive(f.get("duration")) or positive(info.get("duration"))
+    rate = positive(f.get("tbr")) or positive(f.get("vbr")) + positive(f.get("abr"))
+    if duration and rate and not info.get("is_live") and not f.get("is_live"):
+        return int(duration * rate * 1000 / 8), True
+    return None, False
+
+
+def probe_quality_sizes(info):
+    """Bounded, parallel range probes for a few direct files lacking size/bitrate."""
+    if info.get("is_live"):
+        return
+    candidates = [f for f in reversed(info.get("formats") or [info]) if f.get("protocol") in ("http", "https")
+                  and str(f.get("url", "")).startswith(("http://", "https://")) and not format_size(f, info)[0]][:3]
+    results, lock = [], threading.Lock()
+    def check(f):
+        try:
+            headers = {**(f.get("http_headers") or info.get("http_headers") or {}), "Range": "bytes=0-0", "Accept-Encoding": "identity"}
+            with urllib.request.urlopen(urllib.request.Request(f["url"], headers=headers), timeout=3) as response:
+                ctype = response.headers.get("Content-Type", "").lower()
+                if any(t in ctype for t in ("mpegurl", "dash+xml", "text/html", "application/json")):
+                    return  # a playlist or error page's length is not the movie size
+                match = re.fullmatch(r"bytes 0-0/(\d+)", response.headers.get("Content-Range", ""), re.I)
+                total = match[1] if response.status == 206 and match else response.headers.get("Content-Length") if response.status == 200 else None
+                if total and str(total).isdigit() and int(total) > 0:
+                    with lock:
+                        results.append((f, int(total)))
+        except Exception:
+            pass  # optional metadata must not prevent listing qualities
+    deadline = time.monotonic() + 3
+    threads = [threading.Thread(target=check, args=(f,), daemon=True) for f in candidates]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(max(0, deadline - time.monotonic()))
+    with lock:
+        for f, total in results:
+            f["filesize"] = total
+
+
+def quality_items(info, probe_sizes=False):
     """One menu entry per resolution of a yt-dlp result (best stream for each, audio matched), plus audio only."""
     items = []
     fs = info.get("formats") or [info]
-    size = lambda f: f.get("filesize") or f.get("filesize_approx") or 0
+    if probe_sizes:
+        probe_quality_sizes(info)
+    size = lambda f: format_size(f, info)[0] or 0
+    approximate = lambda f: format_size(f, info)[1]
     audio = [f for f in fs if f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")]
     best = {}  # height -> best video format: direct file first (our fast engine, known size), mp4 (plays everywhere), bitrate
     for f in fs:
@@ -1555,15 +1692,26 @@ def quality_items(info):
         if v.get("acodec") in (None, "none") and audio:  # video-only stream: add the matching audio
             want = "m4a" if v["ext"] == "mp4" else "webm"
             a = max(audio, key=lambda f: (f.get("ext") == want, f.get("abr") or 0))
-            sel, total = f"{v['format_id']}+{a['format_id']}", size(v) + size(a)
+            sel, total = f"{v['format_id']}+{a['format_id']}", size(v) + size(a) if size(v) and size(a) else 0
+            estimated = approximate(v) or approximate(a)
             ext = "mp4" if (v["ext"], a["ext"]) == ("mp4", "m4a") else "webm" if v["ext"] == a["ext"] == "webm" else "mkv"
         else:
             sel, total, ext = v["format_id"], size(v), v["ext"]
-        items.append({"format": sel, "size": total or None, "ext": ext,
+            estimated = approximate(v)
+        items.append({"format": sel, "size": total or None, "size_approx": estimated, "ext": ext,
                       "label": f"{ext.upper()} file, quality {h}p" + (" HD" if h >= 720 else "")})
+    # Some sites (including OK.ru) name their variants HD/SD without heights.
+    # Preserve those choices instead of collapsing the whole list to "Best".
+    for f in reversed(fs):
+        if not f.get("height") and f.get("format_id") and f.get("url") and f.get("vcodec") != "none" \
+                and (f.get("ext") in ("mp4", "webm", "mkv", "flv", "mov") or f.get("vcodec") not in (None, "none")):
+            label = str(f.get("format_note") or f.get("resolution") or f["format_id"])[:80]
+            ext = f.get("ext") or "mp4"
+            items.append({"format": f["format_id"], "size": size(f) or None, "size_approx": approximate(f), "ext": ext,
+                          "label": f"{ext.upper()} file, quality {label.upper()}"})
     if audio:
         a = max(audio, key=lambda f: f.get("abr") or 0)
-        items.append({"format": a["format_id"], "size": size(a) or None, "ext": a["ext"],
+        items.append({"format": a["format_id"], "size": size(a) or None, "size_approx": approximate(a), "ext": a["ext"],
                       "label": f"{a['ext'].upper()} audio only, {round(a.get('abr') or 0)} kbps"})
     if not items:
         items = [{"format": None, "label": "Best quality", "size": None, "ext": info.get("ext") or "mp4"}]
@@ -2003,6 +2151,8 @@ class Manager:
                 time.sleep(1)  # aria2 closes the torrent's files
             except Exception:
                 pass
+        if isinstance(d, Video):
+            d._cleanup_work_folder()
         if not d.dest:
             return  # never got far enough to have a file
         # the file, its resume data (.fdpart .fdl), a video's stream parts (.f399.mp4 ...) and aria2's .aria2;
@@ -2389,10 +2539,20 @@ def open_dialog(spec):
 def dialog_spec(body, headers, streams):
     """Name, size, type and category for the dialog, from the browser's request."""
     url, item, kind = str(body.get("url")), body.get("item") or {}, body.get("kind")
-    spec = {"headers": headers, "streams": streams, "kind": kind, "format": None, "size": None, "page": url}
+    spec = {"headers": headers, "streams": streams, "kind": kind, "format": None, "size": None, "page": url,
+            "size_approx": bool(item.get("size_approx"))}
     if str(item.get("sub_url", "")).startswith(("http://", "https://")):  # subtitles: a plain little file
         spec.update(url=item["sub_url"], kind="file", ext=str(item.get("ext") or "vtt"))
         name = f"{clean(body.get('title') or 'subtitles')}.{spec['ext']}"
+    elif str(item.get("url", "")).startswith(("http://", "https://")):
+        target = item["url"]
+        # A detected source is the selected download, not the broken page extractor.
+        stream_headers = dict(headers)
+        if urllib.parse.urlsplit(target).hostname != urllib.parse.urlsplit(url).hostname:
+            stream_headers = {k: v for k, v in stream_headers.items() if k.lower() not in ("cookie", "authorization")}
+        spec.update(url=target, kind="video" if item.get("manifest") else "file", streams=(), headers=stream_headers,
+                    size=item.get("size"), ext=str(item.get("ext") or "mp4"))
+        name = f"{clean(body.get('title') or 'video')}.{spec['ext']}"
     elif kind == "page":  # a video picked in the quality menu
         spec.update(url=url, format=item.get("format"), size=item.get("size"), ext=str(item.get("ext") or "mp4"))
         name = f"{clean(body.get('title') or 'video')}.{spec['ext']}"
@@ -2521,6 +2681,7 @@ class API(BaseHTTPRequestHandler):
             spec = DIALOGS[q[2]]
             return self.send(200, {
                 "url": spec["page"], "filename": spec["filename"], "size": spec["size"], "ext": spec["ext"],
+                "size_approx": spec.get("size_approx", False),
                 "category": spec["category"], "categories": categories(),
                 "folders": {c: cat_folder(c) for c in categories()}, "remembered": sorted((s.get("cat_paths") or {})),
                 "recent": s.get("recent", [])})
@@ -2708,7 +2869,7 @@ class API(BaseHTTPRequestHandler):
             if not url.startswith(("http://", "https://", "magnet:")):
                 return self.send(400, {"error": "need an http(s) or magnet link"})
             headers = {h: str(body[k]) for h, k in (("Referer", "referer"), ("Cookie", "cookie"), ("User-Agent", "ua")) if body.get(k)}
-            streams = [{"url": s["url"], "manifest": bool(s.get("manifest"))} for s in body.get("streams") or []
+            streams = [{"url": s["url"], "manifest": bool(s.get("manifest")), "isSegment": bool(s.get("isSegment"))} for s in body.get("streams") or []
                        if isinstance(s, dict) and str(s.get("url", "")).startswith(("http://", "https://"))]
             if p[1] == "formats":
                 return self.send(200, formats(url, headers, streams, body.get("title")))

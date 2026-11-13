@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const nodes = new Map(), timers = new Map();
 let timerId = 0, messageListener;
+let response = null;
 let links = [], selectedLinks = new Set(), selectedText = '', collapsed = false;
 function node() {
   return { style: {}, hidden: true, innerHTML: '', value: '',
@@ -20,7 +21,7 @@ const context = vm.createContext({
   window: { getSelection: () => ({ isCollapsed: collapsed,
     containsNode: link => selectedLinks.has(link), toString: () => selectedText }) },
   chrome: { runtime: { getURL: s => s,
-    sendMessage: () => new Promise(() => {}), onMessage: { addListener(fn) { messageListener = fn; } } } },
+    sendMessage: () => response ? Promise.resolve(response) : new Promise(() => {}), onMessage: { addListener(fn) { messageListener = fn; } } } },
   document: { createElement: () => host, readyState: 'loading', body: null,
     addEventListener() {}, querySelectorAll: selector => selector === 'a[href], area[href]' ? links : [],
     documentElement: { appendChild() {} } },
@@ -43,6 +44,18 @@ vm.runInContext(fs.readFileSync('extension/button.js', 'utf8'), context);
   assert.match(menu.innerHTML, /did not return qualities within 30 seconds/);
   assert.doesNotMatch(menu.innerHTML, /Finding available qualities/);
   console.log('Content script stalled-worker regression passed');
+  await nodes.get('.main').click({ preventDefault() {}, stopPropagation() {} });
+  response = { ok: true, title: 'Video', items: [
+    { label: '720p', size: 1048576 },
+    { label: '360p', size: 2097152, size_approx: true },
+    { label: 'Unknown' },
+  ] };
+  await nodes.get('.main').click({ preventDefault() {}, stopPropagation() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(menu.innerHTML, /1\.00 MB/);
+  assert.match(menu.innerHTML, /≈ 2\.00 MB/);
+  assert.match(menu.innerHTML, /Size unknown/);
+  console.log('Quality menu exact/estimated/unknown size rendering passed');
   const extract = selected => {
     let result;
     messageListener({ type: 'extractLinks', selected }, {}, value => { result = Array.from(value); });

@@ -793,7 +793,7 @@ async function initDialog() {
   $("dfiSave").value = `${dfi.folders[dfi.category]}\\${dfi.filename}`;
   $("dfiRecent").innerHTML = dfi.recent.map(f => `<option value="${esc(f + "\\" + dfi.filename)}">`).join("");
   $("dfiExt").textContent = String(dfi.ext || "file").split(".").pop().toUpperCase().slice(0, 4);
-  $("dfiSize").textContent = dfi.size ? size(dfi.size) : "";
+  $("dfiSize").textContent = dfi.size ? (dfi.size_approx ? "≈ " : "") + size(dfi.size) : "Size unknown";
   showCat();
   $("dfiStart").focus();
 }

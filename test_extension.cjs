@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const event = () => ({ addListener() {} });
 let calls = 0, available = true, fail = false, timeout = false, body, cookieStall = false, cookieReads = 0;
 const chrome = {
-  action: { onClicked: event() },
+  action: { onClicked: event(), setBadgeText() {}, setBadgeBackgroundColor() {} },
   webRequest: { onHeadersReceived: event(), onBeforeRequest: event(), onBeforeSendHeaders: event() },
   tabs: { onUpdated: event(), onRemoved: event(), sendMessage: async () => [] },
   runtime: { onMessage: event(), onInstalled: event() },
@@ -17,7 +17,7 @@ const context = vm.createContext({ chrome, URL, URLSearchParams, TextEncoder, Ui
   fetch: async (url, options) => {
     if (url.endsWith('/power')) return { ok: available };
     calls++;
-    assert.equal(options.signal instanceof AbortSignal, true, 'quality requests have a deadline');
+    if (url.endsWith('/formats')) assert.equal(options.signal instanceof AbortSignal, true, 'quality requests have a deadline');
     if (timeout) throw Object.assign(new Error('timed out'), { name: 'TimeoutError' });
     body = JSON.parse(options.body);
     await new Promise(resolve => setTimeout(resolve, 5));
@@ -64,4 +64,20 @@ vm.runInContext(fs.readFileSync('extension/background.js', 'utf8') +
   const retry = await context.handlers.formats(stalled, tab);
   assert.equal(retry.items[0].format, '22', 'a timeout must allow a fresh retry');
   console.log('10 extension regression scenarios passed');
+  const direct = { url: 'https://cdn.example/file.mp4', manifest: false };
+  await context.handlers.download({ ...request, item: direct, filename: 'video.mp4' }, tab);
+  assert.equal(body.url, direct.url);
+  assert.equal(body.kind, 'file');
+  assert.equal(body.referer, request.pageUrl);
+  await context.handlers.download({ ...request, item: { url: 'https://cdn.example/master.m3u8', manifest: true } }, tab);
+  assert.equal(body.kind, 'video');
+  assert.equal(body.url, 'https://cdn.example/master.m3u8');
+  await context.handlers.downloadAll({ ...request, title: 'Video', items: [{ ...direct, ext: 'mp4', label: 'Detected video stream' }] }, tab);
+  assert.equal(body.url, direct.url);
+  assert.equal(body.kind, 'file');
+  await context.handlers.download({ ...request, format: '22' }, tab);
+  assert.equal(body.url, request.pageUrl);
+  assert.equal(body.kind, 'page');
+  assert.equal(body.format, '22');
+  console.log('4 detected-stream and normal-download routing scenarios passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

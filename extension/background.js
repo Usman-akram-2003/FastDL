@@ -206,9 +206,13 @@ const HANDLERS = {
     for (const [k, v] of formatRequests) if (Date.now() - v.time >= 60000) formatRequests.delete(k);
     return entry.promise;
   },
-  download: (m, tab) =>
-    grab(tab, m.pageUrl, m.src, { format: m.format, folder: m.folder, filename: m.filename, desc: m.desc, later: m.later })
-      .then(ok => (badge(ok), ok)),
+  download: (m, tab) => {
+    const extra = { format: m.format, folder: m.folder, filename: m.filename, desc: m.desc, later: m.later };
+    const request = /^https?:/.test(m.item?.url || "")
+      ? send(m.item.url, m.pageUrl, m.item.manifest ? "video" : "file", extra)
+      : grab(tab, m.pageUrl, m.src, extra);
+    return request.then(ok => (badge(ok), ok));
+  },
   browse: m => api("/browse", { folder: m.folder }),
   // quality picked: FastDL asks name/folder/category in its own Download File Info window
   dialog: async (m, tab) =>
@@ -219,7 +223,10 @@ const HANDLERS = {
     const hdr = await browserHeaders(m.pageUrl, m.pageUrl), streams = await streamsOf(tab, m.src);
     let added = 0;
     for (const it of m.items) {
-      const r = await api("/downloads", { ...hdr, url: it.sub_url || m.pageUrl, kind: it.sub_url ? "file" : "page", streams,
+      const target = it.sub_url || it.url;
+      const sourceHeaders = target ? await browserHeaders(target, m.pageUrl) : hdr;
+      const r = await api("/downloads", { ...sourceHeaders, url: target || m.pageUrl,
+        kind: it.sub_url ? "file" : it.url ? (it.manifest ? "video" : "file") : "page", streams,
         format: it.format, filename: `${m.title}.${it.ext}`, category: /audio only/.test(it.label) ? "Music" : "Video", quiet: true });
       if (r.ok) added++;
     }

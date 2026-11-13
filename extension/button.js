@@ -105,6 +105,7 @@
 
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const size = n => { const u = ["B", "KB", "MB", "GB"]; let i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; } return n.toFixed(i ? 2 : 0) + " " + u[i]; };
+  const itemSize = it => it.size ? (it.size_approx ? "≈ " : "") + size(it.size) : "Size unknown";
   const safe = s => (s || "video").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim().slice(0, 150) || "video";
   const split = p => { const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/")); return [p.slice(0, i), p.slice(i + 1)]; };
   const send = msg => {
@@ -397,7 +398,7 @@
       (r.items.length > 1 ? `<button class="mi all" role="menuitem" data-all="1"><span class="mt">Download all</span></button><div class="msep"></div>` : "") +
       r.items.map((it, i) =>
       `<button class="mi" role="menuitem" data-i="${i}"><span class="mt">${i + 1}. ${esc(r.title)}</span>` +
-      `<span class="ml">${esc(it.label)}</span><span class="ms">${it.size ? size(it.size) : ""}</span></button>`).join("");
+      `<span class="ml">${esc(it.label)}</span><span class="ms" title="${it.size_approx ? "Estimated size" : ""}">${itemSize(it)}</span></button>`).join("");
     place();
     menu.querySelector(".mi")?.focus();
   });
@@ -430,7 +431,7 @@
     save.value = `${info.folder}\\${cat}\\${safe(info.title || document.title)}.${item.ext}`;
     $("#fDesc").value = "";
     $("#fExt").textContent = String(item.ext || "file").toUpperCase();
-    $("#fSize").textContent = item.size ? size(item.size) : "Size unknown";
+    $("#fSize").textContent = itemSize(item);
     overlay.hidden = false;
     save.focus();
   }
@@ -451,7 +452,7 @@
     closeDialog();
     bar.style.display = "flex";
     label.textContent = "Sending...";
-    const ok = await send({ type: "download", ...ctx, format: pick.format, folder, filename, desc: $("#fDesc").value.trim(), later });
+    const ok = await send({ type: "download", ...ctx, item: pick, format: pick.format, folder, filename, desc: $("#fDesc").value.trim(), later });
     label.textContent = ok ? (later ? "Added to FastDL ✓" : "Downloading in FastDL ✓") : "Couldn't start FastDL";
   }
   $(".dlg").addEventListener("submit", e => { e.preventDefault(); start(false); });

@@ -1,6 +1,6 @@
-# yt-dlp is left unpinned on purpose: sites change and old versions stop working (update_deps.py keeps it fresh).
+# This minimum includes the OK.ru metadata fix. Newer yt-dlp versions remain allowed as sites change.
 # The rest are capped below the next major version, so a surprise breaking release can't slip into a build.
-yt-dlp[default]
+yt-dlp[default]>=2026.10.26
 pywebview>=6.2,<7
 pystray>=0.19,<1
 pillow>=12,<13
