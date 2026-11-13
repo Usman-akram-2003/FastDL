@@ -1231,7 +1231,8 @@ async function openAdd() {
   $("addForm").reset(); $("derr").textContent = ""; $("connHint").hidden = true;
   torrentFile = null; $("addUrl").readOnly = false; $("bTorrentClear").hidden = true; $("mirrorField").hidden = false;
   try { $("addConns").value = String((await (await fetch("/api/settings")).json()).conns); } catch {} // Options default
-  try { const clip = (await navigator.clipboard.readText()).trim(); if (detect(clip)) $("addUrl").value = clip; } catch {}
+  // no automatic clipboard read: the app window asks the user's permission for it every single time. The address box
+  // is selected below, so Ctrl+V pastes a copied link at once.
   showDetect();
   $("dlg").showModal();
   $("addUrl").select();
