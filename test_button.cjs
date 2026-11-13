@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const nodes = new Map(), timers = new Map();
 let timerId = 0, messageListener;
 let response = null;
-let links = [], selectedLinks = new Set(), selectedText = '', collapsed = false;
+let links = [], selectedLinks = new Set(), selectedText = '', collapsed = false, videos = [], sent = [];
 function node() {
   return { style: {}, hidden: true, innerHTML: '', value: '',
     addEventListener(type, fn) { this[type] = fn; },
@@ -18,17 +18,18 @@ const root = { querySelector: key => {
 } };
 const host = { attachShadow: () => root };
 const context = vm.createContext({
-  window: { getSelection: () => ({ isCollapsed: collapsed,
+  window: { top: null, getSelection: () => ({ isCollapsed: collapsed,
     containsNode: link => selectedLinks.has(link), toString: () => selectedText }) },
   chrome: { runtime: { getURL: s => s,
-    sendMessage: () => response ? Promise.resolve(response) : new Promise(() => {}), onMessage: { addListener(fn) { messageListener = fn; } } } },
+    sendMessage: msg => { sent.push(msg); return response ? Promise.resolve(response) : new Promise(() => {}); }, onMessage: { addListener(fn) { messageListener = fn; } } } },
   document: { createElement: () => host, readyState: 'loading', body: null,
-    addEventListener() {}, querySelectorAll: selector => selector === 'a[href], area[href]' ? links : [],
+    visibilityState: 'visible', addEventListener() {},
+    querySelectorAll: selector => selector === 'a[href], area[href]' ? links : selector === 'video' ? videos : [],
     documentElement: { appendChild() {} } },
   location: { href: 'https://www.youtube.com/watch?v=test', protocol: 'https:' },
   performance: { getEntriesByType: () => [] },
   MutationObserver: class { observe() {} }, addEventListener() {},
-  innerWidth: 1920, URL,
+  innerWidth: 1920, innerHeight: 1080, URL,
   setTimeout(fn, ms) { const id = ++timerId; timers.set(id, { fn, ms }); return id; },
   clearTimeout(id) { timers.delete(id); },
 });
@@ -75,4 +76,23 @@ vm.runInContext(fs.readFileSync('extension/button.js', 'utf8'), context);
   links = Array.from({ length: 505 }, (_, i) => ({ href: `https://files.test/${i}.zip` }));
   assert.equal(extract(false).length, 500);
   console.log('4 page/selection link-collection scenarios passed');
+  // a big visible video starts the quality lookup by itself (once per address); small or off-screen ones do not
+  const timer = ms => [...timers.values()].find(t => t.ms === ms);
+  const lookups = () => sent.filter(m => m.type === 'formats' && m.prefetch).length;
+  const small = { currentSrc: '', getBoundingClientRect: () => ({ width: 300, height: 169, top: 50, bottom: 219 }) };
+  const big = { currentSrc: '', getBoundingClientRect: () => ({ width: 800, height: 450, top: 50, bottom: 500 }) };
+  const before = lookups();
+  videos = [big];
+  timer(1500).fn();
+  assert.equal(lookups(), before, 'a video inside a frame (window is not the top page) must not start a lookup');
+  context.window.top = context.window;
+  videos = [small];
+  timer(1500).fn();
+  assert.equal(lookups(), before, 'a small video (an ad, a thumbnail) must not start a lookup');
+  videos = [big];
+  timer(1500).fn();
+  assert.equal(lookups(), before + 1, 'a big visible video starts the lookup on its own');
+  timer(5000).fn();
+  assert.equal(lookups(), before + 1, 'the same address is not looked up twice');
+  console.log('3 early-lookup scenarios passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

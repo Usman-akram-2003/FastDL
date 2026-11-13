@@ -345,7 +345,8 @@
     if (v && !hidden.has(v) && v.offsetWidth > 160 && v.offsetHeight > 90) {
       clearTimeout(hideTimer);
       hideTimer = null;
-      if (v !== video) { video = v; label.textContent = "Download this video"; prefetch(); }
+      if (v !== video) { video = v; label.textContent = "Download this video"; }
+      prefetch(); // a no-op while the page's answer is still fresh; picks up YouTube's next video (same element, new address)
       bar.style.display = "flex";
       place();
     } else if (video && !hideTimer) {
@@ -371,14 +372,30 @@
   // ---- quality menu ----
   // The lookup takes seconds, so it starts as soon as a video is hovered (not when its button is clicked):
   // by the time the user decides, the qualities are usually ready. Cached for 30 s per page.
-  function prefetch() {
-    if (prefetchedPage === location.href && Date.now() - prefetchedAt < 30000) return;
+  function prefetch(v = video) {
+    if (prefetchedPage === location.href && Date.now() - prefetchedAt < 120000) return; // FastDL keeps the answer 2 minutes
     prefetchedPage = location.href;
     prefetchedAt = Date.now();
-    send({ type: "formats", pageUrl: location.href, src: video?.currentSrc,
+    send({ type: "formats", pageUrl: location.href, src: v?.currentSrc,
       pageStreams: findPageStreams(), prefetch: true });
   }
-  $(".main").addEventListener("pointerenter", prefetch);
+  $(".main").addEventListener("pointerenter", () => prefetch());
+  // A big, visible video: start the lookup now, while the user is still watching or reading. By the time they reach for
+  // the button the qualities are ready (the lookup is 3-10 s). Only the top page, once per address; a closed FastDL is
+  // not started for this.
+  const bigVideo = () => Array.from(document.querySelectorAll("video")).find(v => {
+    const r = v.getBoundingClientRect();
+    return r.width >= 400 && r.height >= 225 && r.bottom > 0 && r.top < innerHeight;
+  });
+  function prefetchBigVideo() {
+    if (window !== window.top || document.visibilityState !== "visible") return;
+    const v = bigVideo();
+    if (v) prefetch(v);
+  }
+  setTimeout(prefetchBigVideo, 1500);
+  setTimeout(prefetchBigVideo, 5000); // players that build themselves late
+  addEventListener("yt-navigate-finish", () => setTimeout(prefetchBigVideo, 800)); // YouTube: next video without a reload
+  addEventListener("popstate", () => setTimeout(prefetchBigVideo, 800));
   let menuRequest = 0;
   function closeMenu() { menuRequest++; menuOpen = false; menu.hidden = true; }
   on(".main", async () => {

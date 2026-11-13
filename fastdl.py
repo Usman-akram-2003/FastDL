@@ -3,7 +3,7 @@
 python fastdl.py               -> starts the app at http://127.0.0.1:9614
 python fastdl.py URL [folder]  -> download from the command line
 """
-import base64, contextlib, datetime, functools, glob, hashlib, html.parser, http.client, io, ipaddress, json, os, queue, re, secrets, shutil, socket, subprocess, sys, threading, time, types
+import base64, contextlib, copy, datetime, functools, glob, hashlib, html.parser, http.client, io, ipaddress, json, os, queue, re, secrets, shutil, socket, subprocess, sys, threading, time, types
 import urllib.error, urllib.parse, urllib.request, uuid, webbrowser
 from email.message import Message
 
@@ -1345,7 +1345,12 @@ class Video(Download):
                 try:
                     with yt_dlp.YoutubeDL(opts) as ydl:
                         self.phase = "Finding video streams..."
-                        info = ydl.extract_info(self.url, download=False)
+                        raw = recall_extraction(self.url) if attempt == 0 else None  # the quality menu just did this work
+                        if raw is not None:
+                            getattr(ydl, "_apply_header_cookies", lambda u: None)(self.url)  # what extract_info does first
+                            info = ydl.process_ie_result(raw, download=False)
+                        else:
+                            info = ydl.extract_info(self.url, download=False)
                         self.phase = ""
                         fmts = info.get("requested_formats") or [info]
                         if info.get("_type") in ("playlist", "multi_video") or any(f.get("protocol") not in ("http", "https") for f in fmts):
@@ -1367,6 +1372,7 @@ class Video(Download):
                 except IOError as e:
                     # YouTube now and then refuses a fresh stream link (403); new links usually work.
                     # The parts already downloaded are kept and resumed.
+                    INFO_CACHE.pop(self.url, None)  # the kept links may be the stale ones: look the video up again
                     if attempt or "403" not in str(e) or self.stop.is_set():
                         raise
             if not self.stop.is_set() and self.dest and os.path.isfile(self.dest):
@@ -1852,6 +1858,36 @@ def detected_stream_items(streams):
              "ext": "mp4", "url": s["url"], "manifest": bool(s.get("manifest"))}]
 
 
+INFO_CACHE = {}  # url -> (when, yt-dlp's unprocessed result): the quality menu's extraction, kept for the download that follows
+INFO_KEEP = 900  # seconds. Stream links stay valid for hours; this only has to outlive the Download File Info window
+
+
+def extract_keeping(ydl, url):
+    """ydl.extract_info(url, download=False) in two steps, so the extraction (the slow part: the page, the player, the
+    signatures, 5-10 s) can be kept. Starting the download used to repeat all of it ("finding server" for 5 s)."""
+    raw = ydl.extract_info(url, download=False, process=False)
+    if isinstance(raw, dict) and raw.get("_type", "video") == "video" and raw.get("formats"):
+        try:
+            kept, now = copy.deepcopy(raw), time.monotonic()  # processing changes the result: keep a pristine copy
+        except Exception:
+            kept = None
+        if kept is not None:
+            for k in [k for k, v in INFO_CACHE.items() if now - v[0] > INFO_KEEP]:
+                del INFO_CACHE[k]
+            while len(INFO_CACHE) >= 8:
+                del INFO_CACHE[next(iter(INFO_CACHE))]
+            INFO_CACHE[url] = (now, kept)
+    return ydl.process_ie_result(raw, download=False)
+
+
+def recall_extraction(url):
+    """The unprocessed extraction the quality menu made for this url a moment ago, or None."""
+    hit = INFO_CACHE.get(url)
+    if hit and time.monotonic() - hit[0] <= INFO_KEEP:
+        return copy.deepcopy(hit[1])
+    return None
+
+
 FORMATS_CACHE = {}  # (page url, stream urls) -> (when, result): a slow lookup isn't repeated for a couple of minutes
 FORMATS_CACHE_MIN, FORMATS_CACHE_TTL = 1.0, 120  # only lookups that took this long are kept; seconds they stay valid
 
@@ -1890,7 +1926,7 @@ def _formats(url, headers=None, streams=(), title=None):
             try:
                 import yt_dlp
                 with yt_dlp.YoutubeDL({"quiet": True, "noplaylist": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": headers or {}, **ytdlp_auth()}) as ydl:
-                    info = ydl.extract_info(embed["url"], download=False)
+                    info = extract_keeping(ydl, embed["url"])
                 result["title"] = info.get("title") or result["title"]
                 result["items"] = quality_items(info, probe_sizes=True) + subtitle_items(info)
                 return result
@@ -1902,7 +1938,7 @@ def _formats(url, headers=None, streams=(), title=None):
                 import yt_dlp
                 hdr = {k: v for k, v in (headers or {}).items() if k != "Cookie"}  # the page's cookies are not for the CDN
                 with yt_dlp.YoutubeDL({"quiet": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": hdr, **ytdlp_auth()}) as ydl:
-                    info = ydl.extract_info(manifest["url"], download=False)
+                    info = extract_keeping(ydl, manifest["url"])
                 found = quality_items(info, probe_sizes=True)
                 if len(found) > 1 or (found and found[0]["format"]):
                     result["items"] = found
@@ -1914,8 +1950,22 @@ def _formats(url, headers=None, streams=(), title=None):
         return result
     try:
         import yt_dlp
-        with yt_dlp.YoutubeDL({"quiet": True, "noplaylist": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": headers or {}, **ytdlp_auth()}) as ydl:
-            info = ydl.extract_info(url, download=False)
+        opts = {"quiet": True, "noplaylist": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": headers or {}, **ytdlp_auth()}
+        info = None
+        if site_of(url) in ("youtube.com", "youtu.be"):
+            # The HLS manifest is one more round trip (1-2 s) and adds no quality FastDL would download: direct (http)
+            # formats are what it prefers. Videos that have none (live streams) get the full lookup below.
+            try:
+                with yt_dlp.YoutubeDL({**opts, "extractor_args": {"youtube": {"skip": ["hls"]}}}) as ydl:
+                    info = extract_keeping(ydl, url)
+                if not any(f.get("protocol") in ("http", "https") and f.get("vcodec") not in (None, "none") for f in info.get("formats") or []):
+                    info = None
+            except Exception as e:
+                if not re.search(r"format|live|premiere", str(e), re.I):
+                    raise
+        if info is None:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = extract_keeping(ydl, url)
     except Exception as e:
         result["error"] = friendly_error(e)[:300]
         result["items"] = [] if "DRM" in result["error"] else detected_stream_items(streams)
