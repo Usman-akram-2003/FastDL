@@ -400,7 +400,7 @@ with tempfile.TemporaryDirectory() as d:
     api = fastdl.Server(("127.0.0.1", 0), fastdl.API); fastdl.PORT = api.server_port
     threading.Thread(target=api.serve_forever, daemon=True).start()
     def via_api(path):
-        req = urllib.request.Request(f"http://127.0.0.1:{fastdl.PORT}/api/downloads", headers={"X-FastDL": "1", "Content-Type": "application/json"},
+        req = urllib.request.Request(f"http://127.0.0.1:{fastdl.PORT}/api/downloads", headers={"X-FastDL": fastdl.TOKEN, "Content-Type": "application/json"},
                                      data=_json.dumps({"url": f"{base}{path}", "kind": "file", "folder": d, "post": form, "quiet": True}).encode())
         try:
             return 200, _json.load(urllib.request.urlopen(req, timeout=30))
@@ -932,7 +932,7 @@ fastdl.PORT = api3.server_port
 
 def post_settings(body):
     req = urllib.request.Request(f"http://127.0.0.1:{fastdl.PORT}/api/settings", _json.dumps(body).encode(),
-                                 {"X-FastDL": "1", "Content-Type": "application/json"})
+                                 {"X-FastDL": fastdl.TOKEN, "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status
@@ -947,7 +947,7 @@ assert post_settings({"cookies_browser": ""}) == 200 and fastdl.options()["cooki
 
 def post_api(path, body):
     req = urllib.request.Request(f"http://127.0.0.1:{fastdl.PORT}{path}", _json.dumps(body).encode(),
-                                 {"X-FastDL": "1", "Content-Type": "application/json"})
+                                 {"X-FastDL": fastdl.TOKEN, "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, _json.loads(r.read())

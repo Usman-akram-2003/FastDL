@@ -16,23 +16,40 @@ const MANIFEST_URL = /\.(m3u8|mpd)($|[?#])/i;
 const MANIFEST_TYPE = /mpegurl|dash\+xml|vnd\.apple\.mpegurl|vnd\.ms-sstr\+xml/i;
 const MEDIA_URL = /\.(mp4|m4v|webm|mkv|flv|mov|avi|ts|m4s|m4a|aac|mp3|ogg|opus)($|[?#])/i;
 
-async function call(path, body) {
+// FastDL only answers requests that carry its key (a random secret kept in the user's profile folder, so web pages
+// and other Windows users can't have it). The browser can't read that file; FastDL's native launcher hands it over.
+const HOST = "com.fastdl.launcher";
+let apiKey = null;
+async function askLauncher() { // also starts FastDL if it is closed; the reply is the key
+  try {
+    const reply = await ext.runtime.sendNativeMessage(HOST, {});
+    if (reply?.token) { apiKey = reply.token; await session.set({ apiKey }); }
+  } catch {} // no launcher registered yet (FastDL never ran), or it exited without replying: carry on without a key
+}
+async function getKey(fresh = false) {
+  if (!fresh) apiKey ??= (await session.get("apiKey")).apiKey ?? null;
+  if (fresh || !apiKey) await askLauncher();
+  return apiKey || "";
+}
+
+async function call(path, body, retry = true) {
   const r = await fetch(API + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-FastDL": "1" },
+    headers: { "Content-Type": "application/json", "X-FastDL": await getKey() },
     body: JSON.stringify(body),
     ...(path === "/formats" ? { signal: AbortSignal.timeout(25000) } : {}),
   });
+  if (r.status === 403 && retry) { await getKey(true); return call(path, body, false); } // FastDL made a new key
   return { ok: r.ok, ...(await r.json()) };
 }
 
 // FastDL closed? Start it, like IDM: the browser runs FastDL's registered launcher (native messaging;
 // FastDL registers it each time it starts), then we wait until it answers. One start for many callers.
 let starting = null;
-const alive = () => fetch(API + "/power").then(r => r.ok, () => false);
+const alive = () => fetch(API + "/power").then(r => r.ok || r.status === 403, () => false); // 403: running, our key is stale
 function startFastDL() {
   starting ??= (async () => {
-    try { await ext.runtime.sendNativeMessage("com.fastdl.launcher", {}); } catch {} // launcher exits at once: "error" is normal
+    await askLauncher(); // launches FastDL; an "error" here is normal too: the launcher may exit at once
     for (let i = 0; i < 50; i++) { // up to 25 s: FastDL.exe unpacks itself first
       if (await alive()) return true;
       await new Promise(r => setTimeout(r, 500));
@@ -248,7 +265,7 @@ ext.runtime.onMessage.addListener((msg, sender, reply) => {
 let opts = null, optsAt = 0;
 async function browserOptions() {
   if (!opts || Date.now() - optsAt > 30000) {
-    try { const r = await fetch(API + "/settings"); if (r.ok) { opts = await r.json(); optsAt = Date.now(); } } catch {}
+    try { const r = await fetch(API + "/settings", { headers: { "X-FastDL": await getKey() } }); if (r.ok) { opts = await r.json(); optsAt = Date.now(); } } catch {}
   }
   return opts || { ask_browser: true, skip_smaller_mb: 0, skip_types: "jpg jpeg png gif webp svg ico bmp" };
 }

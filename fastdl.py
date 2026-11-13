@@ -3,7 +3,7 @@
 python fastdl.py               -> starts the app at http://127.0.0.1:9614
 python fastdl.py URL [folder]  -> download from the command line
 """
-import base64, datetime, functools, glob, hashlib, html.parser, http.client, ipaddress, json, os, queue, re, secrets, shutil, socket, subprocess, sys, threading, time, types
+import base64, datetime, functools, glob, hashlib, hmac, html.parser, http.client, ipaddress, json, os, queue, re, secrets, shutil, socket, subprocess, sys, threading, time, types
 import urllib.error, urllib.parse, urllib.request, uuid, webbrowser
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -91,6 +91,39 @@ if FROZEN:
         sys.stdout = sys.stderr = open(os.path.join(HOME, "fastdl.log"), "a", encoding="utf-8", buffering=1)
 
 PORT = int(os.environ.get("FASTDL_PORT") or 9614)
+TOKEN_FILE = os.path.join(HOME, "api-token")
+
+
+def load_token():
+    """The key every API request must carry (header X-FastDL). It sits in the user's own profile folder, so other
+    Windows users and web pages can't read it; only this user's FastDL windows and the extension (through FastDL's
+    native launcher) get it. Kept across restarts so the extension doesn't have to ask again."""
+    try:
+        with open(TOKEN_FILE, encoding="ascii") as f:
+            token = f.read().strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{32,}", token):
+            return token
+    except (OSError, UnicodeDecodeError):
+        pass
+    token = secrets.token_urlsafe(32)
+    try:
+        os.makedirs(HOME, exist_ok=True)
+        with open(TOKEN_FILE, "w", encoding="ascii") as f:
+            f.write(token)
+    except OSError:
+        pass  # the key then lives until FastDL closes; the extension just asks again next time
+    return token
+
+
+TOKEN = load_token()
+MAX_BODY = 32 * 1024 * 1024  # a 20 MB .torrent as base64 is the biggest legitimate request
+
+
+def app_url(query=""):
+    """Address of FastDL's own page. The key rides in the #fragment: browsers never send that to the server."""
+    return f"http://127.0.0.1:{PORT}/{query}#t={TOKEN}"
+
+
 APP_VERSION = "1.15"  # bump for every release: build.py stamps it into the installer and latest.json
 # where latest.json is published (Options can override): always the newest GitHub release
 UPDATE_URL = "https://github.com/Usman-akram-2003/FastDL/releases/latest/download/latest.json"
@@ -2288,22 +2321,33 @@ def app_icon(size=256):
     return Image.open(LOGO).convert("RGBA").resize((size, size), Image.LANCZOS)
 
 
+def launcher_ps(cmd):
+    """What the extension's native host runs: start FastDL if nothing listens on its port, then answer the browser
+    with FastDL's key as a native message (4-byte length + JSON). Only the extension can call a native host (the
+    host manifest names it), and the key file is in this user's profile, so this is how the extension gets the key."""
+    q = lambda s: s.replace("'", "''")
+    # WMI starts FastDL as its own process: started directly, it would sit in the browser's job object
+    # and be killed when the short-lived host script exits. Nothing but the reply may reach stdout.
+    return (f"$c = New-Object Net.Sockets.TcpClient; try {{ $c.Connect('127.0.0.1', {PORT}); $up = $true }} catch {{ $up = $false }}; $c.Close(); "
+            f"if (-not $up) {{ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='{q(cmd)}'}} | Out-Null }}; "
+            f"$t = (Get-Content -LiteralPath '{q(TOKEN_FILE)}' -Raw).Trim(); "
+            "$b = [Text.Encoding]::UTF8.GetBytes('{\"token\":\"' + $t + '\"}'); "
+            "$o = [Console]::OpenStandardOutput(); $o.Write([BitConverter]::GetBytes([int]$b.Length), 0, 4); $o.Write($b, 0, $b.Length); $o.Flush()")
+
+
 def register_launcher():
     """Let the browser extension start FastDL when it's closed (Chrome/Edge/Brave native messaging).
     Per user (HKCU), no admin. Re-written on every start, so moving FastDL.exe keeps it working."""
     if os.name != "nt":
         return
     import winreg
-    cmd = launch_cmd()
-    # WMI starts FastDL as its own process: started directly, it would sit in the browser's job object
-    # and be killed when the short-lived host script exits.
-    ps = f"Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='{cmd.replace(chr(39), chr(39) * 2)}'}}"
+    ps = launcher_ps(launch_cmd())
     bat = os.path.join(HOME, "launch-fastdl.bat")
     manifest = os.path.join(HOME, "native-host.json")
     os.makedirs(HOME, exist_ok=True)
     encoded = base64.b64encode(ps.encode("utf-16-le")).decode()  # no quoting can break, spaces in paths are fine
     with open(bat, "w") as f:
-        f.write(f"@echo off\npowershell -NoProfile -WindowStyle Hidden -EncodedCommand {encoded} >nul 2>&1\n")
+        f.write(f"@echo off\npowershell -NoProfile -WindowStyle Hidden -EncodedCommand {encoded} 2>nul\n")  # stdout is the reply
     with open(manifest, "w") as f:
         json.dump({"name": NATIVE_HOST, "description": "Starts FastDL", "path": bat, "type": "stdio",
                    "allowed_origins": [f"chrome-extension://{i}/" for i in EXTENSION_IDS]}, f, indent=2)
@@ -2411,7 +2455,7 @@ def show_window():
     """Bring the app window to the front (tray, second launch, the video button's ? icon)."""
     global HIDDEN
     if WINDOW is None:
-        webbrowser.open(f"http://127.0.0.1:{PORT}")
+        webbrowser.open(app_url())
         return
     HIDDEN = False
     WINDOW.show()     # pywebview also activates it
@@ -2458,7 +2502,7 @@ def batch_import(urls):
         while len(BATCH_IMPORTS) >= 20:
             del BATCH_IMPORTS[next(iter(BATCH_IMPORTS))]
         BATCH_IMPORTS[token] = (now, unique)
-    webbrowser.open(f"http://127.0.0.1:{PORT}/?batch={token}")
+    webbrowser.open(app_url(f"?batch={token}"))
     return {"ok": True, "count": len(unique), "window": "browser"}
 
 
@@ -2511,7 +2555,7 @@ def open_progress(did):
         w.restore()
         return True
     import webview
-    w = webview.create_window(progress_title(d), f"http://127.0.0.1:{PORT}/?progress={did}",
+    w = webview.create_window(progress_title(d), app_url(f"?progress={did}"),
                               width=680, height=580, min_size=(520, 420))
     w.events.closed += lambda: PROGRESS.pop(did, None)
     PROGRESS[did] = w
@@ -2529,7 +2573,7 @@ def open_dialog(spec):
     import webview
     did = uuid.uuid4().hex[:8]
     DIALOGS[did] = spec
-    w = webview.create_window("Download File Info", f"http://127.0.0.1:{PORT}/?dialog={did}",
+    w = webview.create_window("Download File Info", app_url(f"?dialog={did}"),
                               width=800, height=360, resizable=False, on_top=True)
     spec["window"] = w
     w.events.closed += lambda: DIALOGS.pop(did, None)
@@ -2645,17 +2689,27 @@ class API(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Frame-Options", "DENY")  # no other site may frame this page and click for the user
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(data)
 
-    def trusted(self, post=False):
-        # Host check blocks DNS rebinding; the custom header forces a CORS preflight
-        # we never answer, so random websites can't add downloads.
-        host_ok = self.headers.get("Host") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
-        return host_ok and (not post or self.headers.get("X-FastDL") == "1")
+    def trusted(self, public=False):
+        """The Host check blocks DNS rebinding. Everything except the page itself (public) also needs FastDL's key:
+        a web page can't send the custom header (its CORS preflight is never answered) and can't read the key file,
+        and neither can another Windows user or a program running as someone else."""
+        if self.headers.get("Host") not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+            return False
+        if public:
+            return True
+        origin = self.headers.get("Origin")  # browsers add it to cross-site requests; ours come from FastDL or the extension
+        if origin and not re.fullmatch(rf"(?:chrome|moz)-extension://[a-z0-9-]+|http://(?:127\.0\.0\.1|localhost):{PORT}", origin):
+            return False
+        return hmac.compare_digest(self.headers.get("X-FastDL", "").encode(), TOKEN.encode())
 
     def do_GET(self):
-        if not self.trusted():
+        if not self.trusted(public=urllib.parse.urlparse(self.path).path in ("/", "/logo.png")):
             return self.send(403, {"error": "forbidden"})
         if urllib.parse.urlparse(self.path).path == "/":  # also "/?progress=<id>": a download's own window
             global _UI_BYTES
@@ -2704,10 +2758,13 @@ class API(BaseHTTPRequestHandler):
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
-        if not self.trusted(post=True):
+        if not self.trusted():
             return self.send(403, {"error": "forbidden"})
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            size = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= size <= MAX_BODY:  # a negative length would block reading until the client hangs up
+                return self.send(413, {"error": "request too large"})
+            body = json.loads(self.rfile.read(size) or b"{}")
         except ValueError:
             return self.send(400, {"error": "bad json"})
         p = self.path.strip("/").split("/")
@@ -3026,9 +3083,9 @@ if __name__ == "__main__":
                     import ctypes
                     ctypes.windll.user32.AllowSetForegroundWindow(-1)
                 try:
-                    urllib.request.urlopen(urllib.request.Request(url + "/api/show", b"{}", {"X-FastDL": "1"}), timeout=5)
+                    urllib.request.urlopen(urllib.request.Request(url + "/api/show", b"{}", {"X-FastDL": TOKEN}), timeout=5)
                 except urllib.error.HTTPError:  # an older FastDL without /api/show
-                    webbrowser.open(url)
+                    webbrowser.open(app_url())
                 except OSError:
                     pass
             sys.exit()
@@ -3054,7 +3111,7 @@ if __name__ == "__main__":
             start_tray()
             threading.Thread(target=progress_titles, daemon=True).start()
             HIDDEN = tray_start
-            WINDOW = webview.create_window("FastDL", url, width=1280, height=820, min_size=(760, 520), hidden=tray_start)
+            WINDOW = webview.create_window("FastDL", app_url(), width=1280, height=820, min_size=(760, 520), hidden=tray_start)
             WINDOW.events.closing += on_close  # X hides to the tray instead of quitting
             webview.start()  # returns only if the window really closed (no tray icon available)
             quit_app()
@@ -3062,7 +3119,7 @@ if __name__ == "__main__":
             print(f"FastDL running at {url}  (Ctrl+C to quit)")
             start_tray()
             if not tray_start:
-                webbrowser.open(url)
+                webbrowser.open(app_url())
             try:
                 srv.serve_forever()
             finally:

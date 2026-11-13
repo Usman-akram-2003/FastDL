@@ -4,11 +4,12 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const event = () => ({ addListener() {} });
 let calls = 0, available = true, fail = false, timeout = false, body, cookieStall = false, cookieReads = 0;
+let launcherKey = 'key-1', launcherAsks = 0, staleKey = null, sentKeys = [];
 const chrome = {
   action: { onClicked: event(), setBadgeText() {}, setBadgeBackgroundColor() {} },
   webRequest: { onHeadersReceived: event(), onBeforeRequest: event(), onBeforeSendHeaders: event() },
   tabs: { onUpdated: event(), onRemoved: event(), sendMessage: async () => [] },
-  runtime: { onMessage: event(), onInstalled: event() },
+  runtime: { onMessage: event(), onInstalled: event(), sendNativeMessage: async () => { launcherAsks++; return { token: launcherKey }; } },
   downloads: { onCreated: event() }, contextMenus: { onClicked: event() },
   cookies: { getAll: async () => { cookieReads++; return cookieStall ? new Promise(() => {}) : []; } }, storage: {},
 };
@@ -16,6 +17,8 @@ const context = vm.createContext({ chrome, URL, URLSearchParams, TextEncoder, Ui
   navigator: { userAgent: 'test' }, setTimeout, console, AbortSignal,
   fetch: async (url, options) => {
     if (url.endsWith('/power')) return { ok: available };
+    sentKeys.push(options.headers['X-FastDL']);
+    if (staleKey && options.headers['X-FastDL'] === staleKey) return { ok: false, status: 403, json: async () => ({ error: 'forbidden' }) };
     calls++;
     if (url.endsWith('/formats')) assert.equal(options.signal instanceof AbortSignal, true, 'quality requests have a deadline');
     if (timeout) throw Object.assign(new Error('timed out'), { name: 'TimeoutError' });
@@ -80,4 +83,11 @@ vm.runInContext(fs.readFileSync('extension/background.js', 'utf8') +
   assert.equal(body.kind, 'page');
   assert.equal(body.format, '22');
   console.log('4 detected-stream and normal-download routing scenarios passed');
+  assert.equal(launcherAsks, 1, 'the key is fetched from the launcher once and then kept');
+  assert.ok(sentKeys.length > 3 && sentKeys.every(k => k === 'key-1'), 'every request carries the launcher key');
+  staleKey = 'key-1'; launcherKey = 'key-2'; sentKeys = [];
+  await context.handlers.download({ ...request, format: '22' }, tab);
+  assert.deepEqual(sentKeys, ['key-1', 'key-2'], 'a refused key is renewed from the launcher and the request retried once');
+  assert.equal(launcherAsks, 2);
+  console.log('2 API key scenarios passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

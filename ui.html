@@ -563,7 +563,16 @@
 </dialog>
 
 <script>
-const H = { "Content-Type": "application/json", "X-FastDL": "1" };
+// FastDL's key comes in the address (#t=...) from the app that opened this page; every request below carries it.
+const KEY = (() => {
+  const found = location.hash.match(/[#&]t=([\w-]+)/);
+  let key = found ? found[1] : "";
+  try { if (key) { sessionStorage.setItem("fdl", key); history.replaceState(null, "", location.pathname + location.search); } else key = sessionStorage.getItem("fdl") || ""; } catch {}
+  return key;
+})();
+const H = { "Content-Type": "application/json", "X-FastDL": KEY };
+const sendFetch = window.fetch.bind(window);
+window.fetch = (url, init = {}) => sendFetch(url, { ...init, headers: { "X-FastDL": KEY, ...init.headers } });
 const post = (path, body) => fetch(path, { method: "POST", headers: H, body: JSON.stringify(body || {}) });
 const act = (id, a) => post(`/api/downloads/${id}/${a}`);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);

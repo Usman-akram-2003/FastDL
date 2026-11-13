@@ -43,14 +43,17 @@ class BatchImportTests(unittest.TestCase):
                     urllib.request.urlopen(urllib.request.Request(base + '/api/batch', data=data))
                 self.assertEqual(denied.exception.code, 403)
                 denied.exception.close()
-                req = urllib.request.Request(base + '/api/batch', data=data, headers={'X-FastDL': '1'})
+                req = urllib.request.Request(base + '/api/batch', data=data, headers={'X-FastDL': fastdl.TOKEN})
                 with urllib.request.urlopen(req) as response:
                     self.assertEqual(json.load(response)['window'], 'browser')
-                token = browser.call_args.args[0].split('batch=')[1]
-                with urllib.request.urlopen(base + '/api/batch/' + token) as response:
+                opened = browser.call_args.args[0]
+                self.assertTrue(opened.endswith('#t=' + fastdl.TOKEN), 'the page gets the API key in the fragment')
+                token = opened.split('batch=')[1].split('#')[0]
+                fetch = lambda: urllib.request.urlopen(urllib.request.Request(base + '/api/batch/' + token, headers={'X-FastDL': fastdl.TOKEN}))
+                with fetch() as response:
                     self.assertEqual(json.load(response)['urls'], ['https://example.com/a'])
                 with self.assertRaises(urllib.error.HTTPError) as consumed:
-                    urllib.request.urlopen(base + '/api/batch/' + token)
+                    fetch()
                 self.assertEqual(consumed.exception.code, 404)
                 consumed.exception.close()
                 add.assert_not_called()
