@@ -29,6 +29,7 @@
 - **Self-tuning**: remembers how many connections each site accepts. Connections stay open between pieces (no new handshake for each one), and a connection that is far slower than the others is reconnected, which often lands on a faster server.
 - **DNS fallback**: if Windows' DNS fails or answers slowly, FastDL also asks a public DNS (Cloudflare, then Google) over HTTPS, and remembers answers for two minutes. Options → *If Windows' DNS fails or is slow* turns it off.
 - **Tray app**: starts with Windows, keeps downloading in the background, and updates itself from this page.
+- **Keeps its helpers current**: the newest yt-dlp (YouTube breaks old ones) once a day from PyPI, checked against PyPI's checksum and used from the next start; ffmpeg, aria2c and deno once a week (through winget, or FastDL's own copies when their official release changed). Never while a download is using them.
 
 ## Install
 

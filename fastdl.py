@@ -68,22 +68,33 @@ def newer_video_overlay(directory):
         return False  # missing, incomplete, or unverifiable: use the bundled copy
 
 
-if FROZEN and os.path.isdir(os.path.join(PYLIB, "yt_dlp")) and newer_video_overlay(PYLIB):
-    # YouTube breaks old yt-dlp versions, so the newer copy must win over the one frozen into the .exe.
-    # A plain sys.path entry isn't enough: PyInstaller's importer still serves its frozen copies first,
-    # mixing two versions (that broke every YouTube lookup: "Error -3 while decompressing data").
-    # So every package that lives in pylib is loaded from pylib, whole.
-    import importlib.machinery
-    _tops = {n.split(".")[0] for n in os.listdir(PYLIB) if not n.endswith((".dist-info", "__pycache__")) and n not in ("bin", "share")}
+_overlay_tops = set()  # packages loaded from pylib instead of the copies frozen into FastDL.exe
 
-    class _PylibFirst:
-        @staticmethod
-        def find_spec(name, path=None, target=None):
-            if name.split(".")[0] in _tops:
-                return importlib.machinery.PathFinder.find_spec(name, path if "." in name else [PYLIB])
-            return None
 
-    sys.meta_path.insert(0, _PylibFirst)
+class _PylibFirst:
+    """YouTube breaks old yt-dlp versions, so the newer copy must win over the one frozen into the .exe.
+    A plain sys.path entry isn't enough: PyInstaller's importer still serves its frozen copies first,
+    mixing two versions (that broke every YouTube lookup: "Error -3 while decompressing data").
+    So every package that lives in pylib is loaded from pylib, whole."""
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        if name.split(".")[0] in _overlay_tops:
+            import importlib.machinery
+            return importlib.machinery.PathFinder.find_spec(name, path if "." in name else [PYLIB])
+        return None
+
+
+def use_pylib_overlay():
+    """Load the pylib copies when they are newer than FastDL.exe's (also called after a staged update is installed)."""
+    if FROZEN and os.path.isdir(os.path.join(PYLIB, "yt_dlp")) and newer_video_overlay(PYLIB):
+        _overlay_tops.clear()
+        _overlay_tops.update(n.split(".")[0] for n in os.listdir(PYLIB)
+                             if not n.endswith((".dist-info", "__pycache__")) and n not in ("bin", "share") and not n.startswith("."))
+        if _PylibFirst not in sys.meta_path:
+            sys.meta_path.insert(0, _PylibFirst)
+
+
+use_pylib_overlay()
 if FROZEN:
     if sys.stdout is None:  # windowed .exe has no console, but print() and yt-dlp need somewhere to write
         os.makedirs(HOME, exist_ok=True)
@@ -1464,9 +1475,10 @@ TOOLS = {
 WINGET_IDS = {"aria2c": "aria2.aria2", "ffmpeg": "Gyan.FFmpeg", "deno": "DenoLand.Deno"}
 
 
-def fetch_tool(name):
+def fetch_tool(name, replace=False):
     """Download a helper program straight from its official release into TOOLS_DIR; returns the .exe path.
-    Uses FastDL's own download engine (many connections: a 100 MB ffmpeg took minutes over one)."""
+    Uses FastDL's own download engine (many connections: a 100 MB ffmpeg took minutes over one).
+    replace=True: a newer release replaces the copy already there (the weekly update_tools)."""
     url, want = TOOLS[name]
     if not re.fullmatch(r"[0-9a-f]{64}", want):  # a checksum file: Deno prints "Hash : ABC...", Gyan just the hash
         with urllib.request.urlopen(want, timeout=30) as r:
@@ -1487,7 +1499,7 @@ def fetch_tool(name):
             except OSError:
                 pass  # it was just removed: the next round takes it
             time.sleep(1)
-    if os.path.isfile(exe):  # it finished while we waited
+    if os.path.isfile(exe) and not replace:  # it finished while we waited
         os.remove(lock)
         return exe
     for p in (zpath, zpath + ".fdpart", zpath + ".fdl"):  # leftovers of an interrupted try: start clean
@@ -1514,6 +1526,7 @@ def fetch_tool(name):
             with z.open(member) as src, open(exe + ".tmp", "wb") as dst:
                 shutil.copyfileobj(src, dst)
         os.replace(exe + ".tmp", exe)
+        settings(tool_sha={**(settings().get("tool_sha") or {}), name: want})  # what update_tools compares against
     finally:
         for p in glob.glob(glob.escape(zpath) + "*") + [exe + ".tmp", lock]:
             if os.path.exists(p):
@@ -2592,15 +2605,148 @@ def check_update():
     return None
 
 
+PYPI = "https://pypi.org/pypi"
+YTDLP_PACKAGES = (("yt-dlp", "yt_dlp"), ("yt-dlp-ejs", "yt_dlp_ejs"))  # the extractor, and its YouTube challenge solver
+PYLIB_NEW = PYLIB + ".new"  # a downloaded yt-dlp waits here until the next start
+
+
+def _pylib_version(module):
+    """Version of [module] that FastDL would use: the pylib copy's, else the one inside FastDL.exe; "0" if unknown."""
+    for folder in (PYLIB_NEW, PYLIB):
+        for info in glob.glob(os.path.join(folder, module + "-*.dist-info")):
+            return os.path.basename(info)[len(module) + 1:-len(".dist-info")]
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        return version(module.replace("_", "-"))
+    except PackageNotFoundError:
+        return "0"
+
+
+def update_ytdlp():
+    """Daily: the newest yt-dlp (and yt-dlp-ejs) from PyPI, no Python needed. YouTube breaks old yt-dlp versions every
+    few weeks, and the copy frozen into FastDL.exe only changed with a FastDL release. Each wheel must match the
+    SHA-256 PyPI publishes. It is staged in pylib.new and becomes pylib at the next start (install_staged_pylib), so a
+    running FastDL never mixes two yt-dlp versions. Returns what was staged, e.g. ["yt-dlp 2026.11.20"]."""
+    import zipfile
+    wanted = []
+    for package, module in YTDLP_PACKAGES:
+        with urllib.request.urlopen(urllib.request.Request(f"{PYPI}/{package}/json", headers=UA), timeout=30) as r:
+            meta = json.load(r)
+        latest = str(meta["info"]["version"])
+        wheel = next((u for u in meta["urls"] if u.get("packagetype") == "bdist_wheel" and u["filename"].endswith("-none-any.whl")), None)
+        if wheel and version_tuple(latest) > version_tuple(_pylib_version(module)):
+            wanted.append((package, module, latest, wheel))
+    if not wanted:
+        return []
+    staging = PYLIB + ".staging"
+    shutil.rmtree(staging, ignore_errors=True)
+    os.makedirs(staging)
+    # keep what isn't being replaced (the other of the two packages), so pylib.new is complete on its own
+    current = PYLIB_NEW if os.path.isdir(PYLIB_NEW) else PYLIB
+    replaced = {module for _, module, _, _ in wanted}
+    for name in os.listdir(current) if os.path.isdir(current) else []:
+        if name.split("-")[0] not in replaced and name != ".complete":
+            src = os.path.join(current, name)
+            (shutil.copytree if os.path.isdir(src) else shutil.copy2)(src, os.path.join(staging, name))
+    try:
+        for package, module, latest, wheel in wanted:
+            with urllib.request.urlopen(urllib.request.Request(wheel["url"], headers=UA), timeout=60) as r:
+                data = r.read()
+            if hashlib.sha256(data).hexdigest() != wheel["digests"]["sha256"]:
+                raise IOError(f"{package} {latest}: the download doesn't match PyPI's checksum, not using it")
+            root = os.path.realpath(staging)
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                for member in z.namelist():
+                    target = os.path.realpath(os.path.join(staging, member))
+                    if os.path.commonpath((root, target)) != root:  # "../" in a member name: never write outside
+                        raise IOError(f"{package} {latest}: unsafe file name in the download")
+                z.extractall(staging)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)  # a refused or broken download leaves nothing behind
+        raise
+    open(os.path.join(staging, ".complete"), "w").close()
+    shutil.rmtree(PYLIB_NEW, ignore_errors=True)
+    os.replace(staging, PYLIB_NEW)
+    return [f"{package} {latest}" for package, _, latest, _ in wanted]
+
+
+def install_staged_pylib():
+    """At start, before anything imports yt-dlp: a downloaded update (pylib.new) becomes pylib. Only the FastDL that
+    owns the port calls this, so no running copy has its yt-dlp swapped underneath it."""
+    if not os.path.isfile(os.path.join(PYLIB_NEW, ".complete")):
+        return False
+    old = PYLIB + ".old"
+    shutil.rmtree(old, ignore_errors=True)
+    try:
+        if os.path.isdir(PYLIB):
+            os.replace(PYLIB, old)
+        os.replace(PYLIB_NEW, PYLIB)
+    except OSError as e:
+        print("yt-dlp update not applied yet:", e)
+        return False
+    shutil.rmtree(old, ignore_errors=True)
+    use_pylib_overlay()
+    return True
+
+
+def _tools_busy():
+    """A download may be running ffmpeg (joining a video) or aria2c (torrents): don't replace them under it."""
+    return (aria_proc is not None and aria_proc.poll() is None) or any(d.status == "downloading" for d in M.all())
+
+
+def update_tools():
+    """Weekly: newer ffmpeg / aria2c / deno. Copies from winget through `winget upgrade`; FastDL's own copies (TOOLS_DIR)
+    again from their official release when its published checksum changed. Postponed while a download runs.
+    Returns what happened per tool."""
+    if _tools_busy():
+        return {"all": "postponed: a download is running"}
+    done, recorded = {}, dict(settings().get("tool_sha") or {})
+    for name, winget_id in WINGET_IDS.items():
+        path = find_tool(name)
+        if not path:
+            continue  # not installed: fetched when first needed
+        if os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(os.path.abspath(TOOLS_DIR))):
+            url, want = TOOLS[name]
+            if re.fullmatch(r"[0-9a-f]{64}", want):
+                continue  # pinned to one release (aria2c): nothing newer to look for
+            with urllib.request.urlopen(want, timeout=30) as r:
+                published = parse_checksum(r.read().decode("utf-8", "replace"))
+            if not published:
+                continue
+            if not recorded.get(name):
+                recorded[name] = published  # first look: what is installed is taken as current
+                settings(tool_sha=recorded)
+                done[name] = "noted"
+            elif published != recorded[name]:
+                fetch_tool(name, replace=True)  # records the new checksum
+                done[name] = "updated"
+        elif "winget" in path.lower() and shutil.which("winget"):
+            r = subprocess.run(["winget", "upgrade", "--id", winget_id, "-e", "--silent", "--accept-source-agreements",
+                                "--accept-package-agreements", "--disable-interactivity"], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            done[name] = "updated" if r.returncode == 0 else "up to date or not upgradable"
+    return done
+
+
 def update_checker():
-    """Once a minute after start, then daily."""
+    """A minute after start, then every 6 hours: FastDL itself; yt-dlp once a day; the helper programs once a week."""
     time.sleep(60)
     while True:
         try:
             check_update()
         except Exception as e:
             print("update check:", e)
-        time.sleep(24 * 3600)
+        for job, every, key in ((update_ytdlp, 24 * 3600, "ytdlp_checked"), (update_tools, 7 * 24 * 3600, "tools_checked")):
+            if not FROZEN or time.time() - float(settings().get(key) or 0) < every:
+                continue  # from source (python fastdl.py) pip and winget are the developer's business
+            try:
+                result = job()
+                if not (isinstance(result, dict) and "all" in result):  # postponed: try again in 6 hours
+                    settings(**{key: time.time()})
+                print(f"{job.__name__}:", result or "nothing new")
+            except Exception as e:
+                print(f"{job.__name__}:", e)
+        time.sleep(6 * 3600)
 
 
 def install_update():
@@ -2961,6 +3107,8 @@ if __name__ == "__main__":
                 except OSError:
                     pass
             sys.exit()
+        if FROZEN:
+            install_staged_pylib()  # a yt-dlp downloaded last time becomes the one used, before anything imports it
         threading.Thread(target=windows_setup, daemon=True).start()  # shortcuts take a few seconds: don't wait
         M.path = STATE_FILE
         apply_options()  # saved Options first, so resumed downloads already follow them

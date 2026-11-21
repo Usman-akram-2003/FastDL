@@ -36,7 +36,7 @@ jobs:
         run: python test_fastdl.py
 
       - name: Batch import, range integrity, and quality regression tests
-        run: python -m unittest test_batch_import test_range_responses test_quality_lookup test_video_fallback test_video_overlay test_quality_sizes test_video_temp test_api_security test_resume_identity test_connection_engine -v
+        run: python -m unittest test_batch_import test_range_responses test_quality_lookup test_video_fallback test_video_overlay test_quality_sizes test_video_temp test_api_security test_resume_identity test_connection_engine test_dependency_updates -v
 
       - name: Browser extension regression tests
         run: node --test test_extension.cjs test_button.cjs test_browser_downloads.cjs

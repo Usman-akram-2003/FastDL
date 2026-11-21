@@ -1,0 +1,30 @@
+# Dependabot: once a week GitHub opens pull requests for newer dependencies. The tests run on each one; a person
+# merges it. (At run time FastDL already updates yt-dlp daily and its helper programs weekly by itself.)
+version: 2
+updates:
+  # Windows app: yt-dlp, pywebview, pystray, pillow, truststore, pyinstaller (requirements.txt)
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+
+  # Android app: Android Gradle plugin, Kotlin, Compose, OkHttp, and youtubedl-android (its yt-dlp, Python, ffmpeg)
+  - package-ecosystem: gradle
+    directory: "/android"
+    schedule:
+      interval: weekly
+    groups:
+      android:
+        patterns: ["*"]
+
+  # The release workflows' actions (checkout, setup-python, setup-java, SignPath ...)
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
