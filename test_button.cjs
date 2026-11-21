@@ -6,6 +6,7 @@ const nodes = new Map(), timers = new Map();
 let timerId = 0, messageListener;
 let response = null;
 let links = [], selectedLinks = new Set(), selectedText = '', collapsed = false, videos = [], sent = [];
+const docEvents = {}; let under = [];
 function node() {
   return { style: {}, hidden: true, innerHTML: '', value: '',
     addEventListener(type, fn) { this[type] = fn; },
@@ -23,7 +24,8 @@ const context = vm.createContext({
   chrome: { runtime: { getURL: s => s,
     sendMessage: msg => { sent.push(msg); return response ? Promise.resolve(response) : new Promise(() => {}); }, onMessage: { addListener(fn) { messageListener = fn; } } } },
   document: { createElement: () => host, readyState: 'loading', body: null,
-    visibilityState: 'visible', addEventListener() {},
+    visibilityState: 'visible', fullscreenElement: null, elementsFromPoint: () => under,
+    addEventListener(type, fn) { (docEvents[type] ||= []).push(fn); },
     querySelectorAll: selector => selector === 'a[href], area[href]' ? links : selector === 'video' ? videos : [],
     documentElement: { appendChild() {} } },
   location: { href: 'https://www.youtube.com/watch?v=test', protocol: 'https:' },
@@ -95,4 +97,22 @@ vm.runInContext(fs.readFileSync('extension/button.js', 'utf8'), context);
   timer(5000).fn();
   assert.equal(lookups(), before + 1, 'the same address is not looked up twice');
   console.log('3 early-lookup scenarios passed');
+  // full screen: no button or menu over the video; back after leaving full screen
+  const fire = (type, event = {}) => (docEvents[type] || []).forEach(fn => fn(event));
+  const player = { tagName: 'VIDEO', offsetWidth: 800, offsetHeight: 450, isConnected: true, currentSrc: '',
+    getBoundingClientRect: () => ({ top: 50, right: 850, left: 50, bottom: 500, width: 800, height: 450 }) };
+  const bar = nodes.get('.bar');
+  under = [player];
+  assert.equal(menu.hidden, false, 'the quality menu from the steps above is still open');
+  context.document.fullscreenElement = {};
+  fire('fullscreenchange');
+  assert.equal(menu.hidden, true, 'entering full screen closes an open quality menu');
+  assert.equal(bar.style.display, 'none', 'entering full screen hides the button');
+  fire('pointermove', { clientX: 400, clientY: 200 });
+  assert.equal(bar.style.display, 'none', 'moving the mouse in full screen does not bring it back');
+  context.document.fullscreenElement = null;
+  fire('fullscreenchange');
+  fire('pointermove', { clientX: 400, clientY: 200 });
+  assert.equal(bar.style.display, 'flex', 'after full screen the button works again');
+  console.log('3 full-screen scenarios passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

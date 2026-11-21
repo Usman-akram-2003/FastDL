@@ -295,11 +295,24 @@
     });
   }
 
+  // Full screen means the video is being watched: no button or menu over it (sites like YouTube put the whole page in
+  // full screen, our button with it). Leaving full screen brings it back on the next hover.
+  const isFullscreen = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  function hideForFullscreen() {
+    clearTimeout(hideTimer);
+    hideTimer = null;
+    if (menuOpen) closeMenu();
+    bar.style.display = "none";
+  }
+  for (const type of ["fullscreenchange", "webkitfullscreenchange"]) {
+    document.addEventListener(type, () => { if (isFullscreen()) hideForFullscreen(); }, true);
+  }
+
   // Stream discovery when video begins playback
   document.addEventListener("play", e => {
     if (e.target && (e.target.tagName === "VIDEO" || e.target.tagName === "AUDIO")) {
       checkAndNotifyStreams();
-      if (e.target.tagName === "VIDEO" && !video && e.target.offsetWidth > 160 && e.target.offsetHeight > 90) {
+      if (e.target.tagName === "VIDEO" && !video && !isFullscreen() && e.target.offsetWidth > 160 && e.target.offsetHeight > 90) {
         video = e.target;
         bar.style.display = "flex";
         place();
@@ -340,6 +353,10 @@
     return null;
   };
   document.addEventListener("pointermove", e => {
+    if (isFullscreen()) {
+      if (bar.style.display !== "none") hideForFullscreen();
+      return;
+    }
     if (menuOpen || dlgOpen) return; // stay put while the user picks
     const v = videoAt(e.clientX, e.clientY);
     if (v && !hidden.has(v) && v.offsetWidth > 160 && v.offsetHeight > 90) {
