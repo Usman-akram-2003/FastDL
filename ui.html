@@ -245,6 +245,7 @@
     <button class="tb" id="bOptions" title="Connections, folder, speed limit, browser"><svg viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>Options</button>
     <button class="tb" id="bSched" title="Set when scheduled downloads start and stop"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M5 3L2 6M19 3l3 3"/></svg>Scheduler</button>
     <button class="tb" id="bSchedOne" title="Add the selected download to the schedule, or take it out"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/></svg><span id="bSchedOneLbl">Schedule</span></button>
+    <button class="tb" id="bUpdates" title="Look for a newer FastDL now"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/><path d="M12 8v6M9.5 11.5L12 14l2.5-2.5"/></svg>Updates</button>
     <div class="sep"></div>
     <button class="tb" id="bFolder"><svg viewBox="0 0 24 24" style="stroke:#a87b00"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>Open Folder</button>
     <label class="search">
@@ -421,6 +422,20 @@
     <div class="dfoot">
       <button class="btn" value="cancel" formnovalidate>Cancel</button>
       <button class="btn primary" value="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="upd" aria-labelledby="updTitle">
+  <form method="dialog" id="updForm">
+    <h2 id="updTitle">Update available</h2>
+    <div class="dbody">
+      <p id="updText"></p>
+      <small class="muted" id="updNotes"></small>
+    </div>
+    <div class="dfoot">
+      <button class="btn" value="cancel" id="updLater">Later</button>
+      <button class="btn primary" value="ok" id="updNow">Update now</button>
     </div>
   </form>
 </dialog>
@@ -1258,8 +1273,43 @@ $("addForm").addEventListener("submit", async e => {
   } catch { $("derr").textContent = "FastDL is not running."; }
 });
 
+// ---- updates: the Updates button, and an "Update now" dialog every time the window opens while a newer FastDL waits ----
+async function checkUpdate() {
+  try { return await (await post("/api/update/check")).json(); } catch { return null; }
+}
+function showUpdate(r) {
+  const u = r && r.update;
+  if (!u || !u.version || u.state) return false; // nothing newer, or it is installing already
+  if (document.querySelector("dialog[open]")) return false; // never on top of something the user is doing
+  $("updTitle").textContent = "Update available";
+  $("updText").textContent = `FastDL ${u.version} is ready to install. You have ${r.current}.`;
+  $("updNotes").textContent = (u.error ? u.error + " " : "") +
+    (u.notes || "It installs by itself and FastDL restarts; downloads continue where they stopped.");
+  $("updNow").hidden = false;
+  $("updLater").textContent = "Later";
+  $("upd").showModal();
+  return true;
+}
+// FastDL calls this too when its window comes back from the tray, so "opening the app" always offers it
+async function offerUpdate() { showUpdate(await checkUpdate()); }
+$("updForm").addEventListener("submit", e => { if (e.submitter && e.submitter.value === "ok") post("/api/update/install"); });
+$("bUpdates").onclick = async () => {
+  $("bUpdates").disabled = true;
+  const r = await checkUpdate();
+  $("bUpdates").disabled = false;
+  if (showUpdate(r)) return;
+  const failed = !r || r.error;
+  $("updTitle").textContent = failed ? "Couldn't check for updates" : "FastDL is up to date";
+  $("updText").textContent = failed ? (r && r.error) || "FastDL is not answering." : `You have the newest version (${r.current}).`;
+  $("updNotes").textContent = "";
+  $("updNow").hidden = true;
+  $("updLater").textContent = "OK";
+  $("upd").showModal();
+};
+
 if (!DIALOG) { // the Download File Info window doesn't need the live list
   const batch = new URLSearchParams(location.search).get("batch");
+  if (!SOLO && !batch) offerUpdate(); // the main window opened: a waiting update is offered right away
   if (batch) {
     fetch(`/api/batch/${encodeURIComponent(batch)}`).then(async r => {
       const data = await r.json();

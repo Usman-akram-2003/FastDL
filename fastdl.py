@@ -23,7 +23,7 @@ def find_tool(name):
     """aria2c / ffmpeg / deno: PATH first, then straight in winget's folders, so it doesn't matter what
     PATH (or process protections) the program that started FastDL handed down."""
     found = shutil.which(name)
-    if found:
+    if found and os.path.isfile(found):  # a winget link whose package was removed or moved is no tool at all
         return found
     own = os.path.join(TOOLS_DIR, name + ".exe")  # downloaded by fetch_tool: PCs without winget
     if os.path.isfile(own):
@@ -33,7 +33,7 @@ def find_tool(name):
     # Windows 11 "untrusted mount point" guard that refuses to follow them (WinError 448)
     for pattern in (os.path.join(local, "Microsoft", "WinGet", "Packages", "*", "**", name + ".exe"),
                     os.path.join(local, "Microsoft", "WinGet", "Links", name + ".exe")):
-        hits = glob.glob(pattern, recursive=True)
+        hits = [h for h in glob.glob(pattern, recursive=True) if os.path.isfile(h)]
         if hits:
             return sorted(hits)[-1]
     return None
@@ -2668,6 +2668,10 @@ def show_window():
     WINDOW.show()     # pywebview also activates it
     WINDOW.restore()  # un-minimize
     # (no "on_top" trick: pywebview sets that from the calling thread, and WinForms hangs on it)
+    try:
+        WINDOW.evaluate_js("offerUpdate()")  # opened from the tray: a newer FastDL is offered every time
+    except Exception:
+        pass
 
 
 BATCH_IMPORTS = {}
