@@ -11,16 +11,9 @@ updates:
       python:
         patterns: ["*"]
 
-  # Android app: Android Gradle plugin, Kotlin, Compose, OkHttp, and youtubedl-android (its yt-dlp, Python, ffmpeg)
-  - package-ecosystem: gradle
-    directory: "/android"
-    schedule:
-      interval: weekly
-    groups:
-      android:
-        patterns: ["*"]
+  # (FastDL for Android has its own repository, Usman-akram-2003/FastDL-Android, with its own Dependabot file.)
 
-  # The release workflows' actions (checkout, setup-python, setup-java, SignPath ...)
+  # The release workflow's actions (checkout, setup-python, SignPath ...)
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
