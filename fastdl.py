@@ -2288,7 +2288,12 @@ class Manager:
             self.dirty = True
             if d.status == "done":
                 verify(d)
-                self.finished(d)
+                if options()["scan_done"] and not defender_scan(d.dest):
+                    # never "open when done" a flagged file; Defender has quarantined it already
+                    d.status, d.error = "error", "Windows Defender found a threat in this file and removed it."
+                    notify("Threat found and removed", d.name or d.url)
+                else:
+                    self.finished(d)
         except Exception as e:  # e.g. antivirus holding the new file while it is checksummed: never stall the queue over it
             print("after-download step failed:", e)
         finally:
@@ -2438,7 +2443,8 @@ M = Manager()
 
 OPTIONS_DEFAULT = {"conns": 8, "max_active": 3, "folder": "", "global_limit": 0, "multilink": True,
                    "ask_browser": True, "skip_smaller_mb": 0, "skip_types": "jpg jpeg png gif webp svg ico bmp",
-                   "close_done": True, "dns_fallback": True, "proxy": "", "cookies_browser": "", "cookies_file": ""}
+                   "close_done": True, "dns_fallback": True, "proxy": "", "cookies_browser": "", "cookies_file": "",
+                   "scan_done": False}
 
 
 def options():
@@ -2976,6 +2982,23 @@ def close_progress(did):
             w.destroy()
         except Exception:
             pass
+
+
+DEFENDER = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Windows Defender", "MpCmdRun.exe")
+
+
+def defender_scan(path):
+    """Options > scan finished downloads: Windows Defender's command-line scan of the file (or a torrent's folder).
+    False only when Defender reports a threat (exit code 2; it quarantines the file itself). No Defender (another
+    antivirus took over), a failed or slow scan: True, the download stays as it was."""
+    if os.name != "nt" or not path or not os.path.exists(path) or not os.path.isfile(DEFENDER):
+        return True
+    try:
+        r = subprocess.run([DEFENDER, "-Scan", "-ScanType", "3", "-File", os.path.abspath(path)],
+                           capture_output=True, timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    return r.returncode != 2
 
 
 def notify(title, text):
