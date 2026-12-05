@@ -62,4 +62,28 @@ async function download(overrides = {}) {
     assert.deepEqual(operations, [], 'batch links are reviewed rather than downloaded immediately');
   }
   console.log('2 browser batch-menu handoff scenarios passed');
+
+  // Chrome, Edge, Brave: the decision comes before the browser names the file, so no Save As window or download
+  // bubble shows for a file FastDL takes.
+  const chromium = { ...chrome, downloads: { ...chrome.downloads, onCreated: event(), onDeterminingFilename: event() } };
+  vm.runInContext(fs.readFileSync('extension/background.js', 'utf8'), vm.createContext({ ...context, chrome: chromium }));
+  assert.equal(chromium.downloads.onCreated.listener, undefined, 'one handler only');
+  options.ask_browser = true;
+  async function early(overrides = {}) {
+    operations = []; requests = [];
+    let suggested = 0;
+    assert.equal(chromium.downloads.onDeterminingFilename.listener({ ...item, ...overrides }, () => suggested++), true);
+    await new Promise(r => setImmediate(r)); for (let i = 0; i < 20; i++) await null;
+    return suggested;
+  }
+  accept = true;
+  assert.equal(await early(), 0, 'taken: the browser never gets a name, so it shows nothing');
+  assert.deepEqual(operations, [['cancel', 10], ['erase', 10]]);
+  accept = false;
+  assert.equal(await early(), 1, 'declined: the browser carries on with its own name');
+  assert.deepEqual(operations, [], 'nothing paused, nothing to resume');
+  accept = true;
+  assert.equal(await early({ filename: 'image.jpg' }), 1, 'left to the browser by type');
+  assert.equal(requests.length, 0);
+  console.log('3 early (before Save As) handoff scenarios passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

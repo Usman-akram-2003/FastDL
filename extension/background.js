@@ -299,17 +299,19 @@ ext.webRequest.onBeforeSendHeaders.addListener(d => {
   if (ct) e.type = ct.value;
 }, { urls: ["<all_urls>"], types: ["main_frame", "sub_frame", "xmlhttprequest", "other"] }, ["requestHeaders"]);
 
-ext.downloads.onCreated.addListener(async item => {
+// Takes a browser download over: true = FastDL has it and the browser's copy is cancelled and erased.
+// early: called before the browser picked a file name (see below): nothing to pause yet.
+async function takeOver(item, early) {
   const url = item.finalUrl || item.url;
-  if (!/^https?:/.test(url) || item.state !== "in_progress" || blocked(url)) return;
+  if (!/^https?:/.test(url) || item.state !== "in_progress" || blocked(url)) return false;
   // Options > "Leave to the browser": these types / small files stay a normal browser download
   const o = await browserOptions();
   const name = (item.filename || new URL(url).pathname).split(/[\\/]/).pop();
   const suffix = (name.match(/\.([a-z0-9]{1,8})$/i) || [])[1]?.toLowerCase();
   const size = item.fileSize > 0 ? item.fileSize : item.totalBytes;
-  if (suffix && o.skip_types.split(" ").includes(suffix)) return;
-  if (o.skip_smaller_mb > 0 && size > 0 && size < o.skip_smaller_mb * 1048576) return;
-  await ext.downloads.pause(item.id).catch(() => {});
+  if (suffix && o.skip_types.split(" ").includes(suffix)) return false;
+  if (o.skip_smaller_mb > 0 && size > 0 && size < o.skip_smaller_mb * 1048576) return false;
+  if (!early) await ext.downloads.pause(item.id).catch(() => {});
   try {
     let taken;
     // a form answered with the file itself (a redirect would show up as a different, plain-link finalUrl)
@@ -329,11 +331,24 @@ ext.downloads.onCreated.addListener(async item => {
     if (taken) {
       await ext.downloads.cancel(item.id);
       await ext.downloads.erase({ id: item.id });
-      return;
+      return true;
     }
   } catch {}
-  ext.downloads.resume(item.id).catch(() => {}); // FastDL not running: let the browser handle it
-});
+  if (!early) ext.downloads.resume(item.id).catch(() => {}); // FastDL not running: let the browser handle it
+  return false;
+}
+
+// Chrome, Edge, Brave: decide before the browser picks the file name. It waits for this answer, so neither its Save As
+// window ("Ask where to save each file") nor its download bubble comes up for a file FastDL takes. A file it leaves
+// to the browser gets the browser's own name. Firefox has no such step: there the download is paused once it started.
+if (ext.downloads.onDeterminingFilename) {
+  ext.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    takeOver(item, true).then(taken => { if (!taken) suggest(); }, () => suggest());
+    return true; // answering later
+  });
+} else {
+  ext.downloads.onCreated.addListener(item => takeOver(item, false));
+}
 
 // Toolbar button: grab the video on the current page (works even without playback).
 action.onClicked.addListener(async tab => {
