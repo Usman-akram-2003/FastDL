@@ -112,6 +112,8 @@ grant execute on function public.is_admin(), public.check_in(text, text, text, t
   public.admin_set_status(uuid, text), public.admin_sign_out_device(uuid) to authenticated;
 
 -- reading: your own profile and devices; admins read everything
+-- (new Supabase projects don't grant table access by default; the rules below still decide which rows anyone sees)
+grant select on public.profiles, public.devices, public.admins, public.admin_log to authenticated;
 alter table public.profiles enable row level security;
 alter table public.devices enable row level security;
 alter table public.admins enable row level security;
