@@ -1,10 +1,10 @@
 {
-  "version": "1.12",
+  "version": "1.15",
   "description": "A fast, free download manager for Windows: files, videos and torrents, with a browser button like IDM.",
   "homepage": "https://usman-akram-2003.github.io/FastDL/",
   "license": "MIT",
-  "url": "https://github.com/Usman-akram-2003/FastDL/releases/download/v1.12/FastDL-Setup.exe",
-  "hash": "6b9fa4c7a7bbb16bcffd508e429a16529974fe607187ca0b7256765297910709",
+  "url": "https://github.com/Usman-akram-2003/FastDL/releases/download/v1.15/FastDL-Setup.exe",
+  "hash": "781fbe1914d71b7dc0ae6e324ef5bbf42ea6b3befd0d6474bb06e9cb00bf41d7",
   "installer": {
     "script": "Start-Process -FilePath \"$dir\\FastDL-Setup.exe\" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait"
   },
