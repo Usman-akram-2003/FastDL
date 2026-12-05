@@ -425,7 +425,7 @@
       <fieldset class="optsec" id="oAccountSec" hidden>
         <legend>Account</legend>
         <div class="field"><label for="oSignOut"><span id="oAccount"></span></label>
-          <div class="row"><button type="button" class="btn" id="oSignOut">Sign out</button></div></div>
+          <div class="row"><button type="button" class="btn" id="oSignOut">Sign out</button> <button type="button" class="btn" id="oDelete" style="color:#d93025">Delete my account</button></div></div>
       </fieldset>
       <fieldset class="optsec">
         <legend>Updates</legend>
@@ -1342,6 +1342,12 @@ if (!DIALOG && !SOLO) {
     showAccount(await post("/api/account/signin").then(r => r.json()).catch(() => ({})));
   };
   $("oSignOut").onclick = async () => { showAccount(await post("/api/account/signout").then(r => r.json())); $("opt").close(); };
+  $("oDelete").onclick = async () => {
+    if (!confirm("Delete your FastDL account? Your account and device list are deleted for good, and FastDL signs out. Your downloads and files stay on this PC.")) return;
+    const r = await post("/api/account/delete"); const a = await r.json().catch(() => ({}));
+    if (!r.ok) { $("optErr").textContent = a.error || "Couldn't delete the account."; return; }
+    $("opt").close(); showAccount(a);
+  };
   const watch = async () => showAccount(await accountState());
   watch();
   setInterval(() => { if (!document.hidden) watch(); }, 3000); // also notices the browser finishing the sign-in

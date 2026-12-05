@@ -104,7 +104,20 @@ begin
   insert into public.admin_log (admin_id, action, user_id, device_id) values (auth.uid(), 'signed out device', dev.user_id, p_device);
 end $$;
 
+-- The user's own "Delete my account" (FastDL's Options): the Google sign-in record, profile, devices and sign-ins go
+-- at once (the tables follow auth.users: on delete cascade). The admin log keeps its lines without the user's ID.
+create function public.delete_my_account() returns void
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'not signed in'; end if;
+  update public.admin_log set user_id = null where user_id = uid;
+  delete from auth.users where id = uid;
+end $$;
+
 -- who may call what: signed-in users only, never anonymous visitors
+revoke execute on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;
 revoke execute on function public.new_user() from public, anon, authenticated;
 revoke execute on function public.is_admin(), public.check_in(text, text, text, text),
   public.admin_set_status(uuid, text), public.admin_sign_out_device(uuid) from public, anon;

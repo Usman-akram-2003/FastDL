@@ -109,6 +109,9 @@ class API(BaseHTTPRequestHandler):
         if p == ["api", "account", "signout"]:
             F.ACCOUNT.sign_out()
             return self.send(200, F.ACCOUNT.state())
+        if p == ["api", "account", "delete"]:
+            problem = F.ACCOUNT.delete()
+            return self.send(400 if problem else 200, {"error": problem} if problem else F.ACCOUNT.state())
         return self.send(404, {"error": "not found"})
 
     def do_POST(self):

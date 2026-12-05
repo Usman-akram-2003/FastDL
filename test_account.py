@@ -22,6 +22,7 @@ class FakeSupabase(BaseHTTPRequestHandler):
     refresh = {}        # live refresh tokens
     answer = "active"   # what check_in says
     checkins = []
+    deleted = 0
 
     def log_message(self, *a):
         pass
@@ -58,6 +59,10 @@ class FakeSupabase(BaseHTTPRequestHandler):
             assert self.headers["Authorization"].startswith("Bearer access-")
             FakeSupabase.checkins.append(body)
             return self.reply(200, FakeSupabase.answer)
+        if url.path == "/rest/v1/rpc/delete_my_account":
+            assert self.headers["Authorization"].startswith("Bearer access-")
+            FakeSupabase.deleted += 1
+            return self.reply(204)
         if url.path == "/auth/v1/logout":
             return self.reply(204)
         self.reply(404, {})
@@ -82,6 +87,7 @@ class AccountTests(unittest.TestCase):
             x.start()
             self.addCleanup(x.stop)
         FakeSupabase.answer, FakeSupabase.checkins, FakeSupabase.refresh = "active", [], {}
+        FakeSupabase.deleted = 0
         self.a = fastdl_account.Account(self.home, 9614, "1.15")
 
     def sign_in(self):
@@ -156,6 +162,17 @@ class AccountTests(unittest.TestCase):
             self.a.s["last_ok"] = time.time() - fastdl_account.GRACE - 1
             self.assertFalse(self.a.allowed(), "after 7 days without a check, sign-in is needed again")
 
+    def test_delete_my_account(self):
+        self.assertIn("Sign in first", self.a.delete())
+        self.sign_in()
+        with patch.object(fastdl_account, "SUPABASE_URL", "http://127.0.0.1:9"):  # offline: nothing is deleted
+            self.assertIn("nothing was deleted", self.a.delete())
+        self.assertTrue(self.a.allowed())
+        self.assertIsNone(self.a.delete())
+        self.assertEqual(FakeSupabase.deleted, 1)
+        self.assertFalse(self.a.allowed())
+        self.assertIn("deleted", self.a.state()["message"])
+
     def test_sign_out(self):
         self.sign_in()
         self.a.sign_out()
@@ -200,6 +217,8 @@ class AccountApiTests(unittest.TestCase):
         status, data = self.call("POST", "/api/account")
         self.assertEqual((status, json.loads(data)["required"], json.loads(data)["allowed"]), (200, True, False))
         self.assertEqual(self.call("POST", "/api/account", key=False)[0], 403, "the account API still needs FastDL's key")
+        self.assertEqual(self.call("POST", "/api/account/delete", key=False)[0], 403)
+        self.assertEqual(self.call("POST", "/api/account/delete")[0], 400, "nobody signed in: nothing to delete")
 
     def test_return_page_is_public_and_escaped(self):
         status, data = self.call("GET", "/auth/callback?code=<script>x</script>", key=False)

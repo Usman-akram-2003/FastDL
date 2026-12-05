@@ -200,6 +200,24 @@ class Account:
                 pass
             self._forget(None)
 
+    def delete(self):
+        """Options > Delete my account: the account, its devices and sign-ins are deleted on the server, then FastDL
+        is signed out. None, or what went wrong (nothing is deleted then)."""
+        with self.lock:
+            try:
+                refresh = self._refresh_token()
+                if not refresh:
+                    return "Sign in first: only a signed-in account can be deleted."
+                self._call("/rest/v1/rpc/delete_my_account", {}, token=self._tokens("refresh_token", {"refresh_token": refresh}))
+            except SignedOut:
+                self._forget("You were signed out. Sign in again, then delete the account.")
+                return "You were signed out. Sign in again, then delete the account."
+            except (OSError, ValueError, KeyError):
+                return "Couldn't reach FastDL's server: nothing was deleted. Check your connection and try again."
+            self.s.pop("status", None)
+            self._forget("Your account was deleted. Signing in again starts a new one.")
+            return None
+
     def _forget(self, message):
         for k in ("refresh", "email", "name", "last_ok"):
             self.s.pop(k, None)
