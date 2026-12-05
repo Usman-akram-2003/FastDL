@@ -82,6 +82,7 @@ class AccountTests(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp()
         p = [patch.object(fastdl_account, "SUPABASE_URL", f"http://127.0.0.1:{self.fake.server_port}"),
+             patch.object(fastdl_account, "RELAY_URL", ""),
              patch.object(fastdl_account, "SUPABASE_ANON_KEY", "anon-key")]
         for x in p:
             x.start()
@@ -172,6 +173,17 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(FakeSupabase.deleted, 1)
         self.assertFalse(self.a.allowed())
         self.assertIn("deleted", self.a.state()["message"])
+
+    def test_relay_carries_the_server_traffic(self):
+        fake = self.a  # (only the address changes)
+        with patch.object(fastdl_account, "RELAY_URL", fastdl_account.SUPABASE_URL), \
+                patch.object(fastdl_account, "SUPABASE_URL", "http://127.0.0.1:9"):  # supabase.co "blocked"
+            url = fake.sign_in_url()  # the browser page itself is still Supabase's
+            FakeSupabase.challenge = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["code_challenge"][0]
+            self.assertTrue(url.startswith("http://127.0.0.1:9/auth/v1/authorize"))
+            self.assertIsNone(fake.finish("good-code"), "token and check-in went through the relay")
+            fake.check()
+            self.assertTrue(fake.allowed())
 
     def test_sign_out(self):
         self.sign_in()

@@ -63,7 +63,9 @@ language plpgsql security definer set search_path = '' as $$
 declare
   uid uuid := auth.uid();
   sid uuid := nullif(auth.jwt() ->> 'session_id', '')::uuid;
-  v_country text := nullif(upper(left(nullif(current_setting('request.headers', true), '')::json ->> 'cf-ipcountry', 2)), 'XX');
+  h json := nullif(current_setting('request.headers', true), '')::json;
+  -- the relay (relay-worker.js) sends the caller's country; a direct connection has Cloudflare's own header
+  v_country text := nullif(upper(left(coalesce(nullif(h ->> 'x-fastdl-country', ''), h ->> 'cf-ipcountry'), 2)), 'XX');
   st text;
 begin
   if uid is null then raise exception 'not signed in'; end if;
