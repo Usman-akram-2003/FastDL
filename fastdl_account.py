@@ -19,8 +19,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-SUPABASE_URL = ""       # https://<project>.supabase.co
-SUPABASE_ANON_KEY = ""  # the project's public (anon / publishable) key; never the service_role / secret key
+SUPABASE_URL = "https://viuochfrzqodtrvgmtij.supabase.co"
+SUPABASE_ANON_KEY = "sb_publishable_yhLVLNRSnAl92s3sndtJ7g_xIWwH9s2"  # public (publishable) key; never the secret / service_role key
 GRACE = 7 * 86400       # offline: keep working this long after the last good check-in
 CHECK_EVERY = 86400
 PENDING = 600           # a sign-in started in the browser must finish within 10 minutes

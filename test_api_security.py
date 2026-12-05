@@ -9,6 +9,8 @@ import unittest
 from unittest.mock import patch
 
 import fastdl
+import fastdl_account
+fastdl_account.SUPABASE_URL = ""  # these tests are about other things: no sign-in (test_account covers it)
 
 
 class ApiSecurityTests(unittest.TestCase):

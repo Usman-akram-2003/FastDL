@@ -6,6 +6,8 @@ import urllib.request
 from unittest.mock import Mock, patch
 
 import fastdl
+import fastdl_account
+fastdl_account.SUPABASE_URL = ""  # these tests are about other things: no sign-in (test_account covers it)
 
 
 class BatchImportTests(unittest.TestCase):

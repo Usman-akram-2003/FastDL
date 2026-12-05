@@ -2,6 +2,8 @@
 import glob, os, tempfile, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import fastdl
+import fastdl_account
+fastdl_account.SUPABASE_URL = ""  # these tests are about other things: no sign-in (test_account covers it)
 from fastdl import Download
 
 fastdl.MIN_SPLIT = 1 << 16  # small pieces so a 3 MB file exercises dynamic splitting
