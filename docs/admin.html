@@ -54,6 +54,8 @@
       <div class="stat"><b id="sActive">0</b>active</div>
       <div class="stat"><b id="sDisabled">0</b>deactivated</div>
       <div class="stat"><b id="sDevices">0</b>devices</div>
+      <div class="stat"><b id="sWindows">0</b>Windows</div>
+      <div class="stat"><b id="sAndroid">0</b>Android</div>
       <div class="stat"><b id="sToday">0</b>seen in the last 24 h</div>
     </div>
     <div class="tabs" role="tablist">
@@ -62,7 +64,7 @@
       <button id="reload" title="Load again">Refresh</button>
     </div>
     <div id="usersView">
-      <p><input id="search" type="search" placeholder="Search email, name, country, device" aria-label="Search users"></p>
+      <p><input id="search" type="search" placeholder="Search email, name, country, device, Windows or Android" aria-label="Search users"></p>
       <div class="wrap"><table>
         <thead><tr><th>User</th><th>Status</th><th>Devices</th><th>Countries</th><th>Last seen</th><th>Joined</th><th></th></tr></thead>
         <tbody id="users"></tbody>
@@ -130,6 +132,8 @@ async function load() {
   $("sActive").textContent = users.filter(x => x.status === "active").length;
   $("sDisabled").textContent = users.filter(x => x.status !== "active").length;
   $("sDevices").textContent = devices.filter(x => !x.signed_out_at).length;
+  $("sWindows").textContent = devices.filter(x => !x.signed_out_at && x.platform === "windows").length;
+  $("sAndroid").textContent = devices.filter(x => !x.signed_out_at && x.platform === "android").length;
   $("sToday").textContent = users.filter(x => x.last_seen && Date.parse(x.last_seen) > day).length;
   render();
 }
@@ -140,7 +144,7 @@ function render() {
   for (const u of users) {
     const mine = devices.filter(d => d.user_id === u.id);
     const countries = [...new Set(mine.map(d => d.country).filter(Boolean))];
-    const hay = [u.email, u.name, ...countries, ...mine.map(d => d.name)].join(" ").toLowerCase();
+    const hay = [u.email, u.name, ...countries, ...mine.map(d => d.name), ...mine.map(d => d.platform)].join(" ").toLowerCase();
     if (q && !hay.includes(q)) continue;
     const row = el("tr", null, "user");
     const who = el("td"); who.append(el("div", u.name || "—"), el("div", u.email, "muted"));
@@ -159,7 +163,7 @@ function render() {
       };
       act.append(b);
     } else act.append(el("span", "you", "muted"));
-    row.append(who, status, el("td", String(mine.filter(d => !d.signed_out_at).length)), el("td", countries.join(", ") || "—"),
+    row.append(who, status, el("td", [String(mine.filter(d => !d.signed_out_at).length), [...new Set(mine.filter(d => !d.signed_out_at).map(d => d.platform === "android" ? "Android" : "Windows"))].join(" + ")].filter(Boolean).join(" · ")), el("td", countries.join(", ") || "—"),
       el("td", when(u.last_seen)), el("td", when(u.created_at)), act);
     const more = el("tr", null, "devices"); more.hidden = true;
     const cell = el("td"); cell.colSpan = 7; more.append(cell);
