@@ -1,8 +1,8 @@
 # This minimum includes the OK.ru metadata fix. Newer yt-dlp versions remain allowed as sites change.
 # The rest are capped below the next major version, so a surprise breaking release can't slip into a build.
-yt-dlp[default]>=2026.10.26
-pywebview>=6.2,<7
-pystray>=0.19,<1
-pillow>=12,<13
-truststore>=0.10,<1
-pyinstaller>=6.22,<7
+yt-dlp[default]>=2026.11.23
+pywebview>=6.2.1,<7
+pystray>=0.19.5,<1
+pillow>=13.0.0,<14
+truststore>=0.10.5,<1
+pyinstaller>=6.22.3,<7
