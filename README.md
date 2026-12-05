@@ -51,7 +51,7 @@ Download `FastDL-Firefox.zip` from [Releases](https://github.com/Usman-akram-200
 
 ## Good to know
 
-- FastDL runs on your PC only: its window talks to it at `127.0.0.1`, nothing is sent anywhere else. Every request needs a secret key kept in your own profile folder (`%USERPROFILE%\.fastdl\api-token`), so other websites and other Windows users on the PC can't control it. After updating FastDL, reload the browser extension (the app and extension versions must match).
+- FastDL runs on your PC: its window and the browser extension talk to it at `127.0.0.1`. From 1.15 you sign in once with Google; FastDL then checks in daily with your account and this PC's name, type, app version and country, never what you download (see the [privacy policy](https://usman-akram-2003.github.io/FastDL/privacy.html)). Every request needs a secret key kept in your own profile folder (`%USERPROFILE%\.fastdl\api-token`), so other websites and other Windows users on the PC can't control it. After updating FastDL, reload the browser extension (the app and extension versions must match).
 - It can't download DRM-protected streams (Netflix, Prime Video, Spotify, paid courses) and isn't meant to.
 - Only download what you have the right to.
 
