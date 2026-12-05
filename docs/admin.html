@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>FastDL admin</title>
+<style>
+  :root { --bg: #ffffff; --alt: #f5f7fa; --fg: #1d2127; --muted: #5a6270; --line: #dde1e7; --accent: #1f5fd6; --bad: #c62828; --good: #2e7d32; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14161a; --alt: #1a1d22; --fg: #e8eaed; --muted: #9aa1ac; --line: #30343b; --accent: #4d8bf5; --bad: #ef5350; --good: #66bb6a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  h1 { font-size: 22px; margin: 0; flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--alt); color: var(--fg); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.bad { color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  input { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); width: 100%; max-width: 360px; }
+  .muted { color: var(--muted); }
+  .note { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--alt); }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; background: var(--alt); }
+  .stat b { font-size: 20px; display: block; }
+  .tabs { display: flex; gap: 6px; margin: 12px 0; }
+  .tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; min-width: 760px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--alt); }
+  tr.user { cursor: pointer; }
+  tr.user:hover { background: var(--alt); }
+  tr.devices > td { background: var(--alt); padding: 0 10px 10px 34px; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; border: 1px solid currentColor; }
+  .on { color: var(--good); } .off { color: var(--bad); }
+  .err { color: var(--bad); margin: 8px 0; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>FastDL admin</h1>
+    <span id="who" class="muted"></span>
+    <button id="signIn" class="primary" hidden>Sign in with Google</button>
+    <button id="signOut" hidden>Sign out</button>
+  </header>
+  <div id="err" class="err" role="alert"></div>
+  <div id="msg" class="note" hidden></div>
+
+  <section id="admin" hidden>
+    <div class="stats">
+      <div class="stat"><b id="sUsers">0</b>users</div>
+      <div class="stat"><b id="sActive">0</b>active</div>
+      <div class="stat"><b id="sDisabled">0</b>deactivated</div>
+      <div class="stat"><b id="sDevices">0</b>devices</div>
+      <div class="stat"><b id="sToday">0</b>seen in the last 24 h</div>
+    </div>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tUsers" aria-selected="true">Users</button>
+      <button role="tab" id="tLog" aria-selected="false">Admin log</button>
+      <button id="reload" title="Load again">Refresh</button>
+    </div>
+    <div id="usersView">
+      <p><input id="search" type="search" placeholder="Search email, name, country, device" aria-label="Search users"></p>
+      <div class="wrap"><table>
+        <thead><tr><th>User</th><th>Status</th><th>Devices</th><th>Countries</th><th>Last seen</th><th>Joined</th><th></th></tr></thead>
+        <tbody id="users"></tbody>
+      </table></div>
+      <p class="muted">Click a user to see their devices. Deactivating ends all their sign-ins at once; their apps stop at the next check (at start, then daily).</p>
+    </div>
+    <div id="logView" hidden>
+      <div class="wrap"><table>
+        <thead><tr><th>When</th><th>Admin</th><th>Action</th><th>User</th><th>Device</th></tr></thead>
+        <tbody id="log"></tbody>
+      </table></div>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// The project's address and public (anon) key: safe in a public page. The database only shows anything to accounts
+// listed in public.admins (see supabase/accounts.sql). Never put the service_role / secret key here.
+const SUPABASE_URL = "";
+const SUPABASE_ANON_KEY = "";
+
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const when = t => t ? new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never";
+const show = (text) => { $("msg").hidden = !text; $("msg").textContent = text || ""; };
+const fail = e => { $("err").textContent = e ? (e.message || String(e)) : ""; };
+
+let db, users = [], devices = [], me = null;
+
+async function start() {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return show("Not set up yet: put the Supabase project address and anon key in this page.");
+  db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  $("signIn").onclick = () => db.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname } });
+  $("signOut").onclick = async () => { await db.auth.signOut(); location.replace(location.pathname); };
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) { $("signIn").hidden = false; return show("Sign in with the Google account you made admin."); }
+  me = session.user;
+  $("who").textContent = me.email; $("signOut").hidden = false;
+  const { data: admin, error } = await db.rpc("is_admin");
+  if (error) return fail(error);
+  if (!admin) return show("This account isn't an admin. In Supabase → SQL Editor, run the line at the end of supabase/accounts.sql with this email.");
+  $("admin").hidden = false;
+  $("tUsers").onclick = () => tab(false); $("tLog").onclick = () => tab(true);
+  $("reload").onclick = load; $("search").oninput = render;
+  await load();
+}
+
+function tab(log) {
+  $("tUsers").setAttribute("aria-selected", String(!log)); $("tLog").setAttribute("aria-selected", String(log));
+  $("usersView").hidden = log; $("logView").hidden = !log;
+  if (log) loadLog();
+}
+
+async function load() {
+  fail();
+  const [u, d] = await Promise.all([
+    db.from("profiles").select("*").order("created_at", { ascending: false }),
+    db.from("devices").select("*").order("last_seen", { ascending: false }),
+  ]);
+  if (u.error || d.error) return fail(u.error || d.error);
+  users = u.data; devices = d.data;
+  const day = Date.now() - 864e5;
+  $("sUsers").textContent = users.length;
+  $("sActive").textContent = users.filter(x => x.status === "active").length;
+  $("sDisabled").textContent = users.filter(x => x.status !== "active").length;
+  $("sDevices").textContent = devices.filter(x => !x.signed_out_at).length;
+  $("sToday").textContent = users.filter(x => x.last_seen && Date.parse(x.last_seen) > day).length;
+  render();
+}
+
+function render() {
+  const q = $("search").value.trim().toLowerCase();
+  const tbody = $("users"); tbody.replaceChildren();
+  for (const u of users) {
+    const mine = devices.filter(d => d.user_id === u.id);
+    const countries = [...new Set(mine.map(d => d.country).filter(Boolean))];
+    const hay = [u.email, u.name, ...countries, ...mine.map(d => d.name)].join(" ").toLowerCase();
+    if (q && !hay.includes(q)) continue;
+    const row = el("tr", null, "user");
+    const who = el("td"); who.append(el("div", u.name || "—"), el("div", u.email, "muted"));
+    const status = el("td"); status.append(el("span", u.status === "active" ? "Active" : "Deactivated", "pill " + (u.status === "active" ? "on" : "off")));
+    const act = el("td");
+    if (u.id !== me.id) {
+      const b = el("button", u.status === "active" ? "Deactivate" : "Activate", u.status === "active" ? "bad" : "primary");
+      b.onclick = async ev => {
+        ev.stopPropagation();
+        const next = u.status === "active" ? "disabled" : "active";
+        if (next === "disabled" && !confirm(`Deactivate ${u.email}? All their devices are signed out.`)) return;
+        b.disabled = true;
+        const { error } = await db.rpc("admin_set_status", { p_user: u.id, p_status: next });
+        if (error) { b.disabled = false; return fail(error); }
+        load();
+      };
+      act.append(b);
+    } else act.append(el("span", "you", "muted"));
+    row.append(who, status, el("td", String(mine.filter(d => !d.signed_out_at).length)), el("td", countries.join(", ") || "—"),
+      el("td", when(u.last_seen)), el("td", when(u.created_at)), act);
+    const more = el("tr", null, "devices"); more.hidden = true;
+    const cell = el("td"); cell.colSpan = 7; more.append(cell);
+    row.onclick = () => { more.hidden = !more.hidden; if (!more.hidden) deviceTable(cell, mine); };
+    tbody.append(row, more);
+  }
+  if (!tbody.children.length) { const r = el("tr"); const c = el("td", users.length ? "No match." : "No users yet.", "muted"); c.colSpan = 7; r.append(c); tbody.append(r); }
+}
+
+function deviceTable(cell, list) {
+  cell.replaceChildren();
+  if (!list.length) return cell.append(el("p", "No devices yet (they appear after the app's first check-in).", "muted"));
+  const t = el("table"); const head = el("tr");
+  for (const h of ["Device", "App", "Country", "First seen", "Last seen", ""]) head.append(el("th", h));
+  t.append(head);
+  for (const d of list) {
+    const r = el("tr");
+    const act = el("td");
+    if (d.signed_out_at) act.append(el("span", "signed out " + when(d.signed_out_at), "muted"));
+    else {
+      const b = el("button", "Sign out", "bad");
+      b.onclick = async () => {
+        if (!confirm(`Sign out "${d.name || "this device"}"? The user can sign in on it again.`)) return;
+        b.disabled = true;
+        const { error } = await db.rpc("admin_sign_out_device", { p_device: d.id });
+        if (error) { b.disabled = false; return fail(error); }
+        load();
+      };
+      act.append(b);
+    }
+    r.append(el("td", d.name || "—"), el("td", [d.platform, d.app_version].filter(Boolean).join(" ")),
+      el("td", d.country || "—"), el("td", when(d.first_seen)), el("td", when(d.last_seen)), act);
+    t.append(r);
+  }
+  cell.append(t);
+}
+
+async function loadLog() {
+  const { data, error } = await db.from("admin_log").select("*").order("at", { ascending: false }).limit(200);
+  if (error) return fail(error);
+  const email = id => (users.find(u => u.id === id) || {}).email || id || "—";
+  const dev = id => (devices.find(d => d.id === id) || {}).name || (id ? "a device" : "—");
+  const tbody = $("log"); tbody.replaceChildren();
+  for (const x of data) {
+    const r = el("tr");
+    r.append(el("td", when(x.at)), el("td", email(x.admin_id)), el("td", x.action), el("td", email(x.user_id)), el("td", dev(x.device_id)));
+    tbody.append(r);
+  }
+  if (!data.length) { const r = el("tr"); const c = el("td", "Nothing yet.", "muted"); c.colSpan = 5; r.append(c); tbody.append(r); }
+}
+
+start().catch(fail);
+</script>
+</body>
+</html>

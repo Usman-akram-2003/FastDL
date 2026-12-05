@@ -426,6 +426,10 @@
     place();
     const r = await send({ type: "formats", ...ctx });
     if (!menuOpen || request !== menuRequest) return;
+    if (r && r.signin) { // FastDL is running, but nobody is signed in: its window now shows the sign-in screen
+      menu.innerHTML = `<div class="mstate err">Sign in to FastDL first: its window shows how. Then try again.</div>`;
+      return;
+    }
     if (!r || !r.ok) {
       menu.innerHTML = `<div class="mstate err">Couldn't start FastDL. Open FastDL.exe once (it sets up this button), then try again.</div>`;
       return;

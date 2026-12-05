@@ -25,9 +25,19 @@
 <main>
   <p><a href="./">&larr; FastDL</a></p>
   <h1>Privacy policy</h1>
-  <p class="muted">For the FastDL app for Windows and the FastDL Download Manager browser extension. Last updated: 9 October 2026.</p>
+  <p class="muted">For the FastDL app for Windows and the FastDL Download Manager browser extension. Last updated: 5 December 2026.</p>
 
-  <div class="box"><b>In short:</b> everything FastDL and its extension do happens on your own computer. We don't collect, receive, store, sell or share any information about you, and there are no accounts, ads, analytics or tracking.</div>
+  <div class="box"><b>In short:</b> FastDL is free and asks you to sign in once with Google. Your account holds your email, your name and a short list of the devices you use FastDL on (device name, type, app version, country and when it was last seen). <b>What you download is never sent to us</b>: downloads happen on your own computer. There are no ads, analytics or tracking, and we don't sell or share your information.</div>
+
+  <h2>Your FastDL account</h2>
+  <ul>
+    <li><b>Signing in</b> uses Google. FastDL receives only your email address, your name and your Google profile ID; it asks Google for nothing else (no contacts, files or other Google data). Accounts are stored with <a href="https://supabase.com">Supabase</a>, the service that runs FastDL's sign-in and account database.</li>
+    <li><b>Each device</b> you sign in on is listed with: a random device ID made by FastDL (not a hardware serial number), the device's name (for example your PC's name), Windows or Android, the app version, the country your connection comes from (worked out from your internet address; never from GPS) and when it was first and last seen. The app checks in when it starts and once a day.</li>
+    <li><b>Why:</b> to know who uses FastDL and on how many devices, to deactivate an account or sign out a device that is misused, and to see which app versions are still in use.</li>
+    <li><b>The developer</b> can see this list, deactivate an account (FastDL then stops on all its devices) or sign out one device. Each of these actions is logged.</li>
+    <li><b>Not collected:</b> the files, videos or sites you download, your browsing, your files and the cookies FastDL uses for downloads. All of that stays on your computer.</li>
+    <li><b>Google user data</b> (email, name, profile ID) is used only to sign you in and show your account to you and the developer. It is not used for ads, not sold and not shared, except with Supabase to store it.</li>
+  </ul>
 
   <h2>What the browser extension handles</h2>
   <p>The extension exists to hand downloads and page videos to the FastDL app on your PC. For that it uses:</p>
@@ -44,20 +54,21 @@
   <ul>
     <li>It downloads the files, videos and torrents you ask for, from the sites and peers you point it at. Those sites see your internet address, as with any download.</li>
     <li>It keeps its download list and settings in a folder on your PC (<code>.fastdl</code> in your user folder). This can include the cookies needed to resume a signed-in download. It never leaves your PC.</li>
-    <li>It checks GitHub once a day for a new version of itself. That request shows GitHub your internet address, like any web request, and nothing else.</li>
+    <li>It checks GitHub once a day for a new version of itself. It also keeps its video engine current: yt-dlp from PyPI (daily) and its helper tools from GitHub (weekly). These requests show those sites your internet address, like any web request, and nothing else.</li>
     <li>When you download a torrent, it fetches a public list of torrent trackers from GitHub (at most once a week) to find other downloaders faster. Torrents themselves, as always with BitTorrent, connect to trackers and to other people sharing the file, who can see your internet address.</li>
     <li>If you use the Options proxy, requests go through the proxy you chose.</li>
   </ul>
 
   <h2>What we don't do</h2>
   <ul>
-    <li>We don't sell or transfer user data to third parties.</li>
+    <li>We don't sell or transfer user data to third parties (Supabase only stores the account for us).</li>
     <li>We don't use or transfer data for purposes unrelated to downloading what you asked for.</li>
     <li>We don't use data to decide creditworthiness or for lending.</li>
   </ul>
 
   <h2>Your control</h2>
-  <p>Remove the extension in your browser and uninstall FastDL from Windows to stop everything. Delete the <code>.fastdl</code> folder in your user folder to erase the app's saved list and settings.</p>
+  <p>Remove the extension in your browser and uninstall FastDL from Windows to stop everything. Delete the <code>.fastdl</code> folder in your user folder to erase the app's saved list and settings. Sign out in FastDL's Options to end the sign-in on that device.</p>
+  <p><b>Deleting your account:</b> [TO DECIDE: how users ask, for example an email address], and your account and device list are deleted within 30 days. Accounts are kept until then; nothing else about you is stored.</p>
 
   <h2>Changes and contact</h2>
   <p>If this policy changes, the new version will be posted on this page with a new date. Questions: open an issue at <a href="https://github.com/Usman-akram-2003/FastDL/issues">github.com/Usman-akram-2003/FastDL/issues</a>. FastDL is open source (MIT), so you can read exactly what it does.</p>

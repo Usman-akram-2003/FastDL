@@ -5,6 +5,7 @@ would load a second copy when FastDL runs as a script, so fastdl.py hands itself
 Everything of the app is read as F.<name> at request time, which also keeps test patches on `fastdl.X` working."""
 import base64
 import hmac
+import html
 import json
 import os
 import re
@@ -42,8 +43,18 @@ class API(BaseHTTPRequestHandler):
         return hmac.compare_digest(self.headers.get("X-FastDL", "").encode(), F.TOKEN.encode())
 
     def do_GET(self):
-        if not self.trusted(public=urllib.parse.urlparse(self.path).path in ("/", "/logo.png")):
+        if not self.trusted(public=urllib.parse.urlparse(self.path).path in ("/", "/logo.png", "/auth/callback")):
             return self.send(403, {"error": "forbidden"})
+        if urllib.parse.urlparse(self.path).path == "/auth/callback":
+            # Back from Google sign-in, in the user's own browser (no key: a plain page visit; the Host check applies).
+            # Any page could send a browser here, but a code only signs in with the PKCE verifier this app holds.
+            code = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("code", [""])[0]
+            problem = F.ACCOUNT.finish(code) if code else "Sign-in was cancelled."
+            if not problem:
+                F.show_window()
+            page = ('<!DOCTYPE html><meta charset="utf-8"><title>FastDL</title><body style="font:16px system-ui;margin:3em">'
+                    '<h1 style="font-size:22px">FastDL</h1><p>' + html.escape(problem or "You're signed in to FastDL. You can close this tab.") + "</p>")
+            return self.send(400 if problem else 200, page.encode(), "text/html; charset=utf-8")
         if urllib.parse.urlparse(self.path).path == "/":  # also "/?progress=<id>": a download's own window
             if F._UI_BYTES is None:
                 with open(F.UI_FILE, "rb") as f:
@@ -88,6 +99,18 @@ class API(BaseHTTPRequestHandler):
             return self.send(200, [d.info() for d in F.M.all()])
         self.send(404, {"error": "not found"})
 
+    def account(self, p):
+        """The window's sign-in screen and Options: state, start a Google sign-in, sign out."""
+        if p == ["api", "account"]:
+            return self.send(200, F.ACCOUNT.state())
+        if p == ["api", "account", "signin"] and F.ACCOUNT.required:
+            F.webbrowser.open(F.ACCOUNT.sign_in_url())  # Google refuses sign-in inside app windows: the user's browser
+            return self.send(200, F.ACCOUNT.state())
+        if p == ["api", "account", "signout"]:
+            F.ACCOUNT.sign_out()
+            return self.send(200, F.ACCOUNT.state())
+        return self.send(404, {"error": "not found"})
+
     def do_POST(self):
         if not self.trusted():
             return self.send(403, {"error": "forbidden"})
@@ -99,6 +122,12 @@ class API(BaseHTTPRequestHandler):
         except ValueError:
             return self.send(400, {"error": "bad json"})
         p = self.path.strip("/").split("/")
+        if p[:2] == ["api", "account"]:
+            return self.account(p)
+        # signed out (or deactivated): new downloads wait; the window shows its sign-in screen instead
+        if not F.ACCOUNT.allowed() and p not in (["api", "show"], ["api", "links"]) and p[:2] != ["api", "update"]:
+            F.show_window()
+            return self.send(401, {"error": "Sign in to FastDL first: its window shows how.", "signin": True})
         if p == ["api", "batch"]:
             try:
                 return self.send(200, F.batch_import(body.get("urls") if isinstance(body, dict) else None))

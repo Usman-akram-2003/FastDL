@@ -1,0 +1,214 @@
+"""Google sign-in (Supabase) against a fake Supabase server. python -m unittest test_account"""
+import base64
+import hashlib
+import http.client
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
+
+import fastdl
+import fastdl_account
+
+
+class FakeSupabase(BaseHTTPRequestHandler):
+    """Just enough of Supabase: PKCE sign-in, refresh tokens that rotate, check_in, logout."""
+    challenge = None
+    refresh = {}        # live refresh tokens
+    answer = "active"   # what check_in says
+    checkins = []
+
+    def log_message(self, *a):
+        pass
+
+    def reply(self, code, body=None):
+        data = json.dumps(body).encode() if body is not None else b""
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def tokens(self):
+        new = os.urandom(8).hex()
+        FakeSupabase.refresh[new] = True
+        return {"access_token": "access-" + new, "refresh_token": new,
+                "user": {"email": "user@example.com", "user_metadata": {"full_name": "Test User"}}}
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
+        assert self.headers["apikey"] == "anon-key"
+        url = urllib.parse.urlparse(self.path)
+        grant = urllib.parse.parse_qs(url.query).get("grant_type", [""])[0]
+        if url.path == "/auth/v1/token" and grant == "pkce":
+            made = base64.urlsafe_b64encode(hashlib.sha256(body["code_verifier"].encode()).digest()).rstrip(b"=").decode()
+            if body["auth_code"] != "good-code" or made != FakeSupabase.challenge:
+                return self.reply(400, {"error": "invalid_grant"})
+            return self.reply(200, self.tokens())
+        if url.path == "/auth/v1/token" and grant == "refresh_token":
+            if not FakeSupabase.refresh.pop(body["refresh_token"], None):  # used once, then replaced
+                return self.reply(400, {"error": "invalid_grant"})
+            return self.reply(200, self.tokens())
+        if url.path == "/rest/v1/rpc/check_in":
+            assert self.headers["Authorization"].startswith("Bearer access-")
+            FakeSupabase.checkins.append(body)
+            return self.reply(200, FakeSupabase.answer)
+        if url.path == "/auth/v1/logout":
+            return self.reply(204)
+        self.reply(404, {})
+
+
+class AccountTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.fake = ThreadingHTTPServer(("127.0.0.1", 0), FakeSupabase)
+        threading.Thread(target=cls.fake.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.fake.shutdown()
+        cls.fake.server_close()
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        p = [patch.object(fastdl_account, "SUPABASE_URL", f"http://127.0.0.1:{self.fake.server_port}"),
+             patch.object(fastdl_account, "SUPABASE_ANON_KEY", "anon-key")]
+        for x in p:
+            x.start()
+            self.addCleanup(x.stop)
+        FakeSupabase.answer, FakeSupabase.checkins, FakeSupabase.refresh = "active", [], {}
+        self.a = fastdl_account.Account(self.home, 9614, "1.15")
+
+    def sign_in(self):
+        url = self.a.sign_in_url()
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        self.assertEqual((q["provider"], q["redirect_to"]), (["google"], ["http://127.0.0.1:9614/auth/callback"]))
+        FakeSupabase.challenge = q["code_challenge"][0]
+        return self.a.finish("good-code")
+
+    def test_not_set_up_requires_nothing(self):
+        with patch.object(fastdl_account, "SUPABASE_URL", ""):
+            a = fastdl_account.Account(self.home, 9614, "1.15")
+            self.assertEqual((a.required, a.allowed()), (False, True))
+
+    def test_sign_in_checks_in_and_keeps_the_token_encrypted(self):
+        self.assertFalse(self.a.allowed())
+        self.assertIsNone(self.sign_in())
+        self.assertTrue(self.a.allowed())
+        self.assertEqual(self.a.state()["email"], "user@example.com")
+        sent = FakeSupabase.checkins[-1]
+        self.assertEqual((sent["p_platform"], sent["p_app_version"], len(sent["p_device_key"])), ("windows", "1.15", 32))
+        saved = open(os.path.join(self.home, "account.json"), encoding="utf-8").read()
+        token = next(iter(FakeSupabase.refresh))
+        if os.name == "nt":
+            self.assertNotIn(token, saved)  # DPAPI: encrypted for this Windows user
+            self.assertNotIn(base64.b64encode(token.encode()).decode(), saved)
+        again = fastdl_account.Account(self.home, 9614, "1.15")  # after a restart
+        self.assertTrue(again.allowed())
+        self.assertEqual(again.s["device"], self.a.s["device"], "the same device, not a new one")
+
+    def test_a_code_without_this_apps_verifier_does_nothing(self):
+        self.a.sign_in_url()
+        FakeSupabase.challenge = "someone-elses-challenge"
+        self.assertIn("didn't complete", self.a.finish("good-code"))
+        self.assertFalse(self.a.allowed())
+        self.assertIn("expired", self.a.finish("good-code"), "one attempt per sign-in")
+
+    def test_daily_check_rotates_the_token(self):
+        self.sign_in()
+        first = next(iter(FakeSupabase.refresh))
+        self.a.check()
+        self.assertNotIn(first, FakeSupabase.refresh)
+        self.a.check()  # works with the rotated token
+        self.assertTrue(self.a.allowed())
+        self.assertEqual(len(FakeSupabase.checkins), 3)
+
+    def test_deactivated_user_is_stopped(self):
+        self.sign_in()
+        FakeSupabase.answer = "disabled"
+        self.a.check()
+        self.assertFalse(self.a.allowed())
+        self.assertEqual(self.a.state()["status"], "disabled")
+        self.assertIn("deactivated", self.a.state()["message"])
+
+    def test_ended_sign_in_signs_out(self):
+        self.sign_in()
+        FakeSupabase.refresh.clear()  # the admin signed this device out: its refresh token no longer works
+        self.a.check()
+        self.assertFalse(self.a.allowed())
+        self.assertIsNone(self.a.state()["email"])
+        self.assertIn("signed out", self.a.state()["message"])
+        self.sign_in()
+        FakeSupabase.answer = "signed_out"
+        self.a.check()
+        self.assertFalse(self.a.allowed())
+
+    def test_offline_keeps_working_for_seven_days(self):
+        self.sign_in()
+        with patch.object(fastdl_account, "SUPABASE_URL", "http://127.0.0.1:9"):  # nothing listens there
+            self.a.check()
+            self.assertTrue(self.a.allowed(), "a short outage changes nothing")
+            self.a.s["last_ok"] = time.time() - fastdl_account.GRACE - 1
+            self.assertFalse(self.a.allowed(), "after 7 days without a check, sign-in is needed again")
+
+    def test_sign_out(self):
+        self.sign_in()
+        self.a.sign_out()
+        self.assertFalse(self.a.allowed())
+        self.assertIsNone(self.a.state()["email"])
+
+
+class AccountApiTests(unittest.TestCase):
+    """The local server: downloads wait while signed out; the browser's return page needs no key."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = fastdl.Server(("127.0.0.1", 0), fastdl.API)
+        cls.port = cls.server.server_port
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.patches = [patch.object(fastdl, "PORT", cls.port), patch.object(fastdl, "show_window", lambda: None),
+                       patch.object(fastdl, "ACCOUNT", fastdl_account.Account(tempfile.mkdtemp(), cls.port, "1.15")),
+                       patch.object(fastdl_account, "SUPABASE_URL", "http://127.0.0.1:9"),
+                       patch.object(fastdl_account, "SUPABASE_ANON_KEY", "anon-key")]
+        for p in cls.patches:
+            p.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        for p in cls.patches:
+            p.stop()
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def call(self, method, path, body=b"", key=True):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request(method, path, body, {"Host": f"127.0.0.1:{self.port}", **({"X-FastDL": fastdl.TOKEN} if key else {})})
+        r = conn.getresponse()
+        data = r.read()
+        conn.close()
+        return r.status, data
+
+    def test_downloads_wait_for_sign_in(self):
+        status, data = self.call("POST", "/api/downloads", json.dumps({"url": "https://example.com/a.zip"}).encode())
+        self.assertEqual(status, 401)
+        self.assertTrue(json.loads(data)["signin"])
+        status, data = self.call("POST", "/api/account")
+        self.assertEqual((status, json.loads(data)["required"], json.loads(data)["allowed"]), (200, True, False))
+        self.assertEqual(self.call("POST", "/api/account", key=False)[0], 403, "the account API still needs FastDL's key")
+
+    def test_return_page_is_public_and_escaped(self):
+        status, data = self.call("GET", "/auth/callback?code=<script>x</script>", key=False)
+        self.assertEqual(status, 400)  # no sign-in was started: the code is refused
+        self.assertIn(b"expired", data)
+        self.assertNotIn(b"<script>", data)
+        status, data = self.call("GET", "/auth/callback?error=access_denied", key=False)
+        self.assertIn(b"cancelled", data)
+
+
+if __name__ == "__main__":
+    unittest.main()

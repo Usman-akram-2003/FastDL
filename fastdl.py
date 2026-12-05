@@ -3063,6 +3063,8 @@ def quit_app():
 _UI_BYTES, _LOGO_BYTES = None, None
 
 
+import fastdl_account  # Google sign-in (Supabase): required once fastdl_account.SUPABASE_URL is set
+ACCOUNT = fastdl_account.Account(HOME, PORT, APP_VERSION)
 import fastdl_api  # the localhost HTTP API; it reads this module's state as F.<name>
 fastdl_api.F = sys.modules[__name__]
 API, Server = fastdl_api.API, fastdl_api.Server
@@ -3139,6 +3141,7 @@ if __name__ == "__main__":
         threading.Thread(target=M.autosave, daemon=True).start()
         threading.Thread(target=scheduler, daemon=True).start()
         threading.Thread(target=update_checker, daemon=True).start()
+        threading.Thread(target=ACCOUNT.loop, daemon=True).start()  # sign-in check at start, then daily
         threading.Thread(target=warm_video_engine, daemon=True).start()
         # Without the WebView2 runtime pywebview quietly falls back to Windows' ancient built-in engine, which can't
         # draw this UI at all (a blank, unstyled window). So: no window then; the UI opens in the browser instead,

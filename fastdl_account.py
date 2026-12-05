@@ -1,0 +1,214 @@
+"""FastDL accounts on Windows: Google sign-in through Supabase. Free for everyone; signing in is required once
+SUPABASE_URL below is set (empty, as in tests and dev runs: nothing is required).
+
+Sign-in: the browser opens Supabase's Google page, which comes back to http://127.0.0.1:<PORT>/auth/callback?code=...
+(PKCE: that code is useless without the verifier only this app holds, so a code someone else slips in can't sign in).
+The refresh token is kept in ~/.fastdl/account.json, encrypted for this Windows user (DPAPI).
+At start and once a day the app checks in (public.check_in in supabase/accounts.sql), which records the device and
+answers 'active', 'disabled' (an admin deactivated the user) or 'signed_out' (an admin signed this device out).
+No answer (offline, Supabase down): FastDL keeps working until 7 days after the last good check."""
+import base64
+import hashlib
+import json
+import os
+import platform
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+SUPABASE_URL = ""       # https://<project>.supabase.co
+SUPABASE_ANON_KEY = ""  # the project's public (anon / publishable) key; never the service_role / secret key
+GRACE = 7 * 86400       # offline: keep working this long after the last good check-in
+CHECK_EVERY = 86400
+PENDING = 600           # a sign-in started in the browser must finish within 10 minutes
+
+
+def protect(data, unprotect=False):
+    """Encrypts (or decrypts) bytes for the current Windows user (DPAPI). Elsewhere (tests): unchanged."""
+    if os.name != "nt":
+        return data
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    buf = ctypes.create_string_buffer(data, len(data))
+    src, out = Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), Blob()
+    crypt = ctypes.windll.crypt32.CryptUnprotectData if unprotect else ctypes.windll.crypt32.CryptProtectData
+    if not crypt(ctypes.byref(src), None, None, None, None, 0x1, ctypes.byref(out)):  # 0x1: never show a prompt
+        raise OSError("Windows couldn't decrypt the saved sign-in" if unprotect else "Windows couldn't encrypt the sign-in")
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(ctypes.cast(out.pbData, ctypes.c_void_p))
+
+
+class SignedOut(Exception):
+    """Supabase refused the saved sign-in: it was ended (admin, deactivation) or expired."""
+
+
+class Account:
+    def __init__(self, home, port, version):
+        self.file = os.path.join(home, "account.json")
+        self.port, self.version = port, version
+        self.lock = threading.RLock()
+        self.verifier, self.pending_at = None, 0.0
+        self.s = self._load()
+
+    # ---- saved state ----
+    def _load(self):
+        try:
+            with open(self.file, encoding="utf-8") as f:
+                s = json.load(f)
+        except (OSError, ValueError):
+            s = {}
+        s.setdefault("device", secrets.token_hex(16))  # this PC's random ID (no hardware serials)
+        return s
+
+    def _save(self):
+        os.makedirs(os.path.dirname(self.file), exist_ok=True)
+        with open(self.file + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(self.s, f)
+        os.replace(self.file + ".tmp", self.file)
+
+    def _refresh_token(self):
+        enc = self.s.get("refresh")
+        return protect(base64.b64decode(enc), unprotect=True).decode() if enc else None
+
+    def _keep(self, refresh):
+        self.s["refresh"] = base64.b64encode(protect(refresh.encode())).decode()
+
+    # ---- what the app asks ----
+    @property
+    def required(self):
+        return bool(SUPABASE_URL and SUPABASE_ANON_KEY)
+
+    def allowed(self):
+        """May FastDL download right now?"""
+        if not self.required:
+            return True
+        with self.lock:
+            return (bool(self.s.get("refresh")) and self.s.get("status") == "active"
+                    and time.time() - self.s.get("last_ok", 0) < GRACE)
+
+    def state(self):
+        with self.lock:
+            s = self.s
+            return {"required": self.required, "allowed": self.allowed(), "email": s.get("email"), "name": s.get("name"),
+                    "status": s.get("status") if s.get("refresh") or s.get("status") == "disabled" else None,
+                    "waiting": bool(self.verifier and time.time() - self.pending_at < PENDING), "message": s.get("message")}
+
+    # ---- Supabase ----
+    def _call(self, path, body, token=None):
+        req = urllib.request.Request(SUPABASE_URL.rstrip("/") + path, json.dumps(body).encode(), method="POST", headers={
+            "Content-Type": "application/json", "apikey": SUPABASE_ANON_KEY,
+            "Authorization": "Bearer " + (token or SUPABASE_ANON_KEY)})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = r.read()
+        return json.loads(data) if data else None
+
+    def _tokens(self, grant, body):
+        try:
+            got = self._call(f"/auth/v1/token?grant_type={grant}", body)
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 401, 403, 404):
+                raise SignedOut() from e
+            raise
+        self._keep(got["refresh_token"])  # Supabase hands out a new refresh token each time: always keep the latest
+        user = got.get("user") or {}
+        meta = user.get("user_metadata") or {}
+        self.s["email"] = user.get("email") or self.s.get("email")
+        self.s["name"] = meta.get("full_name") or meta.get("name") or self.s.get("name")
+        self._save()
+        return got["access_token"]
+
+    def sign_in_url(self):
+        """The Google sign-in page to open in the browser."""
+        with self.lock:
+            self.verifier, self.pending_at = secrets.token_urlsafe(48), time.time()
+            challenge = base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).rstrip(b"=").decode()
+        return SUPABASE_URL.rstrip("/") + "/auth/v1/authorize?" + urllib.parse.urlencode({
+            "provider": "google", "redirect_to": f"http://127.0.0.1:{self.port}/auth/callback",
+            "code_challenge": challenge, "code_challenge_method": "s256"})
+
+    def finish(self, code):
+        """The browser came back with a code: sign in and check in. None, or what went wrong (for the browser tab)."""
+        with self.lock:
+            if not self.verifier or time.time() - self.pending_at > PENDING:
+                return "This sign-in has expired. Start again from FastDL."
+            verifier, self.verifier = self.verifier, None
+            try:
+                access = self._tokens("pkce", {"auth_code": code, "code_verifier": verifier})
+            except SignedOut:
+                return "Google sign-in didn't complete. Start again from FastDL."
+            except OSError:
+                return "Couldn't reach FastDL's sign-in server. Check your connection and try again."
+            self.s["message"] = None
+            try:
+                self._check_in(access)
+            except SignedOut:
+                self._forget("The sign-in was refused. Try again.")
+                return "The sign-in was refused. Try again from FastDL."
+            except (OSError, ValueError):
+                self._forget(None)
+                return "Signed in, but FastDL's server didn't answer. Try again in a moment."
+            return None
+
+    def _check_in(self, access):
+        try:
+            result = self._call("/rest/v1/rpc/check_in", {
+                "p_device_key": self.s["device"], "p_device_name": (os.environ.get("COMPUTERNAME") or platform.node() or "Windows PC")[:80],
+                "p_platform": "windows", "p_app_version": self.version}, token=access)
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):  # the access token was refused: its sign-in has ended
+                raise SignedOut() from e
+            raise
+        if result == "signed_out":
+            raise SignedOut()
+        self.s["status"] = "active" if result == "active" else "disabled"
+        self.s["last_ok"] = time.time()
+        self.s["message"] = None if result == "active" else "This account was deactivated. Contact FastDL's developer."
+        self._save()
+
+    def check(self):
+        """At start and daily: renew the sign-in and check in. Offline: changes nothing (the 7-day grace)."""
+        if not self.required:
+            return
+        with self.lock:
+            try:
+                refresh = self._refresh_token()
+                if not refresh:
+                    return
+                self._check_in(self._tokens("refresh_token", {"refresh_token": refresh}))
+            except SignedOut:
+                self._forget("You were signed out. Sign in again to keep using FastDL.")
+            except (OSError, ValueError, KeyError):
+                pass  # offline or Supabase down: keep the last answer until the grace runs out
+
+    def sign_out(self):
+        with self.lock:
+            refresh = self.s.get("refresh")
+            try:
+                if refresh:  # end the sign-in on the server too (best effort)
+                    access = self._tokens("refresh_token", {"refresh_token": self._refresh_token()})
+                    self._call("/auth/v1/logout", {}, token=access)
+            except (SignedOut, OSError, ValueError, KeyError):
+                pass
+            self._forget(None)
+
+    def _forget(self, message):
+        for k in ("refresh", "email", "name", "last_ok"):
+            self.s.pop(k, None)
+        if self.s.get("status") != "disabled":
+            self.s.pop("status", None)
+        self.s["message"] = message
+        self._save()
+
+    def loop(self):
+        while True:
+            self.check()
+            time.sleep(CHECK_EVERY)

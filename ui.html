@@ -209,6 +209,14 @@
   .derr { color: var(--err); min-height: 1em; }
   .dfoot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--bar); }
   .btn { height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--win); cursor: pointer; }
+  /* signed out: the sign-in screen covers the window (downloads wait until then) */
+  #signin { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 24px; }
+  #signin[hidden] { display: none; }
+  #signin .card { max-width: 420px; text-align: center; }
+  #signin img { width: 64px; height: 64px; }
+  #signin h2 { margin: 12px 0 6px; font-size: 22px; }
+  #signin p { color: var(--muted); margin: 0 0 18px; }
+  #signin .btn { height: 40px; padding: 0 20px; }
   .btn:hover { background: var(--hover); }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
   .btn.primary:hover { background: #1a51b8; }
@@ -225,6 +233,15 @@
 </head>
 <body>
 <div class="app">
+  <div id="signin" role="dialog" aria-modal="true" aria-labelledby="siTitle" hidden>
+    <div class="card">
+      <img src="/logo.png" alt="">
+      <h2 id="siTitle">Sign in to FastDL</h2>
+      <p id="siText">FastDL is free. Sign in once with your Google account to start downloading.</p>
+      <button class="btn primary" id="siGo">Sign in with Google</button>
+      <p class="muted" id="siWait" hidden style="margin-top:14px">Finish signing in in your browser, then come back here.</p>
+    </div>
+  </div>
   <div class="toolbar" role="toolbar" aria-label="Actions">
     <button class="tb" id="bAdd" title="Add a link (Ctrl+N)"><svg viewBox="0 0 24 24" style="stroke:var(--accent)"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Add URL</button>
     <button class="tb" id="bResume"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5.5 3.5-5.5 3.5z"/></svg>Resume</button>
@@ -404,6 +421,11 @@
           <label class="field"><span>Leave to the browser: files smaller than (MB, 0 = take all)</span><input type="number" id="oSkipMb" min="0" step="0.5"></label>
           <label class="field"><span>Leave to the browser: these file types</span><input id="oSkipTypes" spellcheck="false"></label>
         </div>
+      </fieldset>
+      <fieldset class="optsec" id="oAccountSec" hidden>
+        <legend>Account</legend>
+        <div class="field"><label for="oSignOut"><span id="oAccount"></span></label>
+          <div class="row"><button type="button" class="btn" id="oSignOut">Sign out</button></div></div>
       </fieldset>
       <fieldset class="optsec">
         <legend>Updates</legend>
@@ -1012,6 +1034,7 @@ $("bOptions").onclick = async () => {
   $("oSkipMb").value = o.skip_smaller_mb; $("oSkipTypes").value = o.skip_types; $("optErr").textContent = "";
   $("oCloseDone").checked = o.close_done; $("oScan").checked = o.scan_done; $("oDns").checked = o.dns_fallback; $("oProxy").value = o.proxy;
   $("oCookieBrowser").value = o.cookies_browser; $("oCookieFile").value = o.cookies_file;
+  accountState().then(a => { $("oAccountSec").hidden = !a.email; $("oAccount").textContent = a.email ? `Signed in as ${a.email}` : ""; });
   $("oVersion").textContent = `This is FastDL ${o.version}.`; $("oUpdMsg").textContent = "";
   $("opt").showModal();
 };
@@ -1300,6 +1323,29 @@ $("bUpdates").onclick = async () => {
   $("updLater").textContent = "OK";
   $("upd").showModal();
 };
+
+// ---- account: Google sign-in (required once FastDL's sign-in server is set up) ----
+const accountState = () => post("/api/account").then(r => r.json()).catch(() => ({}));
+function showAccount(a) {
+  const out = a.required && !a.allowed;
+  $("signin").hidden = !out;
+  if (!out) return;
+  const off = a.status === "disabled";
+  $("siTitle").textContent = off ? "Account deactivated" : "Sign in to FastDL";
+  $("siText").textContent = a.message || "FastDL is free. Sign in once with your Google account to start downloading.";
+  $("siGo").textContent = off ? "Use another Google account" : "Sign in with Google";
+  $("siWait").hidden = !a.waiting;
+}
+if (!DIALOG && !SOLO) {
+  $("siGo").onclick = async () => {
+    if ((await accountState()).status === "disabled") await post("/api/account/signout");
+    showAccount(await post("/api/account/signin").then(r => r.json()).catch(() => ({})));
+  };
+  $("oSignOut").onclick = async () => { showAccount(await post("/api/account/signout").then(r => r.json())); $("opt").close(); };
+  const watch = async () => showAccount(await accountState());
+  watch();
+  setInterval(() => { if (!document.hidden) watch(); }, 3000); // also notices the browser finishing the sign-in
+}
 
 if (!DIALOG) { // the Download File Info window doesn't need the live list
   const batch = new URLSearchParams(location.search).get("batch");
