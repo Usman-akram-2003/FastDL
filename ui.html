@@ -31,9 +31,6 @@
   button, input { font: inherit; color: inherit; }
   .app { height: 100%; display: flex; flex-direction: column; background: var(--win); }
 
-  header { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
-  .logo { width: 26px; height: 26px; display: block; }
-  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 8px; background: var(--bar); border-bottom: 1px solid var(--line); }
   .tb { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 78px; padding: 6px 0 5px; border: 1px solid transparent; border-radius: 6px; background: none; font-size: 12px; cursor: pointer; }
   .tb:hover:not(:disabled) { background: var(--hover); border-color: #c9d8f5; }
@@ -228,10 +225,6 @@
 </head>
 <body>
 <div class="app">
-  <header>
-    <img class="logo" src="/logo.png" alt="">
-    <h1>FastDL</h1>  </header>
-
   <div class="toolbar" role="toolbar" aria-label="Actions">
     <button class="tb" id="bAdd" title="Add a link (Ctrl+N)"><svg viewBox="0 0 24 24" style="stroke:var(--accent)"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Add URL</button>
     <button class="tb" id="bResume"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5.5 3.5-5.5 3.5z"/></svg>Resume</button>
