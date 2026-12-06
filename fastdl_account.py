@@ -23,7 +23,7 @@ SUPABASE_URL = "https://viuochfrzqodtrvgmtij.supabase.co"
 SUPABASE_ANON_KEY = "sb_publishable_yhLVLNRSnAl92s3sndtJ7g_xIWwH9s2"  # public (publishable) key; never the secret / service_role key
 # Sign-in tokens, check-in, sign-out and deleting the account go through FastDL's relay (supabase/relay-worker.js) when
 # it is set: some networks block supabase.co (seen: a mobile carrier in Pakistan). Empty: straight to SUPABASE_URL.
-RELAY_URL = ""
+RELAY_URL = "https://fastdl.usmanakrammu.workers.dev"
 GRACE = 7 * 86400       # offline: keep working this long after the last good check-in
 CHECK_EVERY = 86400
 PENDING = 600           # a sign-in started in the browser must finish within 10 minutes

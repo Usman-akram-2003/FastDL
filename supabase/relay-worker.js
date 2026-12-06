@@ -1,6 +1,6 @@
 // FastDL's relay to its Supabase project, for networks that block supabase.co (seen: a mobile carrier in Pakistan).
-// Cloudflare (free plan): Workers & Pages → Create → Worker → name it "fastdl-api" → Deploy → Edit code → replace
-// everything with this file → Deploy. Its address (https://fastdl-api.<your-name>.workers.dev) goes into the apps.
+// Cloudflare (free plan): Workers & Pages → Create → Worker → name it "fastdl" → Deploy → Edit code → replace
+// everything with this file → Deploy. Its address (FastDL's: https://fastdl.usmanakrammu.workers.dev) goes into the apps.
 //
 // It passes on only what the apps use, as POST: sign-in tokens, check-in, deleting the account, signing out. Anything
 // else gets 404. It holds no secrets: the apps send their own publishable key and sign-in token, as they would to
