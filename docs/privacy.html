@@ -25,9 +25,9 @@
 <main>
   <p><a href="./">&larr; FastDL</a></p>
   <h1>Privacy policy</h1>
-  <p class="muted">For the FastDL app for Windows and the FastDL Download Manager browser extension. Last updated: 5 December 2026.</p>
+  <p class="muted">For FastDL for Windows, FastDL for Android and the FastDL Download Manager browser extension. Last updated: 7 December 2026.</p>
 
-  <div class="box"><b>In short:</b> FastDL is free. From version 1.15 it asks you to sign in once with Google. Your account holds your email, your name and a short list of the devices you use FastDL on (device name, type, app version, country and when it was last seen). <b>What you download is never sent to us</b>: downloads happen on your own computer. There are no ads, analytics or tracking, and we don't sell or share your information.</div>
+  <div class="box"><b>In short:</b> FastDL is free. From version 1.15 on Windows and 0.5 on Android it asks you to sign in once with Google. Your account holds your email, your name and a short list of the devices you use FastDL on (device name, type, app version, country and when it was last seen). <b>What you download is never sent to us</b>: downloads happen on your own computer. There are no ads, analytics or tracking, and we don't sell or share your information.</div>
 
   <h2>Your FastDL account</h2>
   <ul>
@@ -57,6 +57,14 @@
     <li>It checks GitHub once a day for a new version of itself. It also keeps its video engine current: yt-dlp from PyPI (daily) and its helper tools from GitHub (weekly). These requests show those sites your internet address, like any web request, and nothing else.</li>
     <li>When you download a torrent, it fetches a public list of torrent trackers from GitHub (at most once a week) to find other downloaders faster. Torrents themselves, as always with BitTorrent, connect to trackers and to other people sharing the file, who can see your internet address.</li>
     <li>If you use the Options proxy, requests go through the proxy you chose.</li>
+  </ul>
+
+  <h2>What FastDL for Android does</h2>
+  <ul>
+    <li>It downloads the files, videos and torrents you ask for. Finished files go to <code>Downloads/FastDL</code> on your phone; its download list and settings stay inside the app.</li>
+    <li>Signing in uses your phone's Google account picker. Its sign-in, account check-ins, sign-out and account deletion go through FastDL's relay on Cloudflare (<code>fastdl.usmanakrammu.workers.dev</code>), which passes them on to Supabase and adds your country; it keeps nothing.</li>
+    <li>If you sign in to websites in FastDL's built-in browser, those sign-ins (cookies) stay on your phone, inside FastDL, and are used only to download from those sites. Settings &rarr; Sign out of all sites removes them.</li>
+    <li>It checks GitHub for new versions of itself, and keeps its video engine (yt-dlp) current from GitHub, daily. These requests show GitHub your internet address and nothing else.</li>
   </ul>
 
   <h2>What we don't do</h2>
