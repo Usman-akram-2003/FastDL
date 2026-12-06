@@ -185,6 +185,16 @@ class AccountTests(unittest.TestCase):
             fake.check()
             self.assertTrue(fake.allowed())
 
+    def test_admin_action_counts_within_a_minute(self):
+        self.sign_in()
+        self.a.check()  # just checked
+        FakeSupabase.refresh.clear()  # the admin signs this device out
+        self.a.check_if_stale()
+        self.assertTrue(self.a.allowed(), "checked less than a minute ago: no new check yet")
+        self.a.checked_at -= 61
+        self.a.check_if_stale()
+        self.assertFalse(self.a.allowed(), "a minute later, the next download sees it")
+
     def test_sign_out(self):
         self.sign_in()
         self.a.sign_out()

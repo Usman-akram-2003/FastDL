@@ -25,7 +25,7 @@ SUPABASE_ANON_KEY = "sb_publishable_yhLVLNRSnAl92s3sndtJ7g_xIWwH9s2"  # public (
 # it is set: some networks block supabase.co (seen: a mobile carrier in Pakistan). Empty: straight to SUPABASE_URL.
 RELAY_URL = "https://fastdl.usmanakrammu.workers.dev"
 GRACE = 7 * 86400       # offline: keep working this long after the last good check-in
-CHECK_EVERY = 86400
+CHECK_EVERY = 15 * 60  # also before new downloads (check_if_stale): an admin's action shows within a minute of use
 PENDING = 600           # a sign-in started in the browser must finish within 10 minutes
 
 
@@ -60,6 +60,7 @@ class Account:
         self.port, self.version = port, version
         self.lock = threading.RLock()
         self.verifier, self.pending_at = None, 0.0
+        self.checked_at = 0.0  # last check-in attempt
         self.s = self._load()
 
     # ---- saved state ----
@@ -177,11 +178,19 @@ class Account:
         self.s["message"] = None if result == "active" else "This account was deactivated. Contact FastDL's developer."
         self._save()
 
+    def check_if_stale(self, age=60):
+        """Before a new download: check in again if the last check is older than [age] seconds, so an admin's
+        Deactivate or Sign out takes effect within a minute of the next use."""
+        if self.required and time.time() - self.checked_at > age:
+            self.check()
+
     def check(self):
-        """At start and daily: renew the sign-in and check in. Offline: changes nothing (the 7-day grace)."""
+        """Renew the sign-in and check in (at start, every 15 minutes, before new downloads). Offline: changes
+        nothing (the 7-day grace)."""
         if not self.required:
             return
         with self.lock:
+            self.checked_at = time.time()
             try:
                 refresh = self._refresh_token()
                 if not refresh:

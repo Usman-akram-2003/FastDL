@@ -127,8 +127,12 @@ class API(BaseHTTPRequestHandler):
         p = self.path.strip("/").split("/")
         if p[:2] == ["api", "account"]:
             return self.account(p)
-        # signed out (or deactivated): new downloads wait; the window shows its sign-in screen instead
-        if not F.ACCOUNT.allowed() and p not in (["api", "show"], ["api", "links"]) and p[:2] != ["api", "update"]:
+        # signed out (or deactivated): new downloads wait; the window shows its sign-in screen instead. A check-in at
+        # most once a minute first, so an admin's Deactivate or Sign out counts now, not at tomorrow's check.
+        gated = p not in (["api", "show"], ["api", "links"]) and p[:2] != ["api", "update"]
+        if gated:
+            F.ACCOUNT.check_if_stale()
+        if gated and not F.ACCOUNT.allowed():
             F.show_window()
             return self.send(401, {"error": "Sign in to FastDL first: its window shows how.", "signin": True})
         if p == ["api", "batch"]:
