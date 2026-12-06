@@ -17,7 +17,7 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.bad { color: var(--bad); }
   button:disabled { opacity: .5; cursor: default; }
-  input { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); width: 100%; max-width: 360px; }
+  input, select { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); width: 100%; max-width: 360px; }
   .muted { color: var(--muted); }
   .note { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--alt); }
   .stats { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
@@ -52,6 +52,7 @@
     <div class="stats">
       <div class="stat"><b id="sUsers">0</b>users</div>
       <div class="stat"><b id="sActive">0</b>active</div>
+      <div class="stat"><b id="sPro">0</b>Pro</div>
       <div class="stat"><b id="sDisabled">0</b>deactivated</div>
       <div class="stat"><b id="sDevices">0</b>devices</div>
       <div class="stat"><b id="sWindows">0</b>Windows</div>
@@ -66,7 +67,7 @@
     <div id="usersView">
       <p><input id="search" type="search" placeholder="Search email, name, country, device, Windows or Android" aria-label="Search users"></p>
       <div class="wrap"><table>
-        <thead><tr><th>User</th><th>Status</th><th>Devices</th><th>Countries</th><th>Last seen</th><th>Joined</th><th></th></tr></thead>
+        <thead><tr><th>User</th><th>Status</th><th>Plan</th><th>Devices</th><th>Countries</th><th>Last seen</th><th>Joined</th><th></th></tr></thead>
         <tbody id="users"></tbody>
       </table></div>
       <p class="muted">Click a user to see their devices. Deactivating ends all their sign-ins at once; their apps stop at the next check (at start, then daily).</p>
@@ -130,6 +131,7 @@ async function load() {
   const day = Date.now() - 864e5;
   $("sUsers").textContent = users.length;
   $("sActive").textContent = users.filter(x => x.status === "active").length;
+  $("sPro").textContent = users.filter(x => x.plan === "pro").length;
   $("sDisabled").textContent = users.filter(x => x.status !== "active").length;
   $("sDevices").textContent = devices.filter(x => !x.signed_out_at).length;
   $("sWindows").textContent = devices.filter(x => !x.signed_out_at && x.platform === "windows").length;
@@ -144,11 +146,12 @@ function render() {
   for (const u of users) {
     const mine = devices.filter(d => d.user_id === u.id);
     const countries = [...new Set(mine.map(d => d.country).filter(Boolean))];
-    const hay = [u.email, u.name, ...countries, ...mine.map(d => d.name), ...mine.map(d => d.platform)].join(" ").toLowerCase();
+    const hay = [u.email, u.name, u.plan || "free", ...countries, ...mine.map(d => d.name), ...mine.map(d => d.platform)].join(" ").toLowerCase();
     if (q && !hay.includes(q)) continue;
     const row = el("tr", null, "user");
     const who = el("td"); who.append(el("div", u.name || "—"), el("div", u.email, "muted"));
     const status = el("td"); status.append(el("span", u.status === "active" ? "Active" : "Deactivated", "pill " + (u.status === "active" ? "on" : "off")));
+    const plan = el("td"); planCell(plan, u);
     const act = el("td");
     if (u.id !== me.id) {
       const b = el("button", u.status === "active" ? "Deactivate" : "Activate", u.status === "active" ? "bad" : "primary");
@@ -163,14 +166,45 @@ function render() {
       };
       act.append(b);
     } else act.append(el("span", "you", "muted"));
-    row.append(who, status, el("td", [String(mine.filter(d => !d.signed_out_at).length), [...new Set(mine.filter(d => !d.signed_out_at).map(d => d.platform === "android" ? "Android" : "Windows"))].join(" + ")].filter(Boolean).join(" · ")), el("td", countries.join(", ") || "—"),
+    row.append(who, status, plan, el("td", [String(mine.filter(d => !d.signed_out_at).length), [...new Set(mine.filter(d => !d.signed_out_at).map(d => d.platform === "android" ? "Android" : "Windows"))].join(" + ")].filter(Boolean).join(" · ")), el("td", countries.join(", ") || "—"),
       el("td", when(u.last_seen)), el("td", when(u.created_at)), act);
     const more = el("tr", null, "devices"); more.hidden = true;
-    const cell = el("td"); cell.colSpan = 7; more.append(cell);
+    const cell = el("td"); cell.colSpan = 8; more.append(cell);
     row.onclick = () => { more.hidden = !more.hidden; if (!more.hidden) deviceTable(cell, mine); };
     tbody.append(row, more);
   }
-  if (!tbody.children.length) { const r = el("tr"); const c = el("td", users.length ? "No match." : "No users yet.", "muted"); c.colSpan = 7; r.append(c); tbody.append(r); }
+  if (!tbody.children.length) { const r = el("tr"); const c = el("td", users.length ? "No match." : "No users yet.", "muted"); c.colSpan = 8; r.append(c); tbody.append(r); }
+}
+
+// The Plan column: Free or Pro (optionally until a date), and Change. Nothing in the apps uses it yet.
+function planCell(cell, u) {
+  cell.replaceChildren();
+  const pro = u.plan === "pro";
+  cell.append(el("span", pro ? "Pro" : "Free", "pill " + (pro ? "on" : "")));
+  if (pro && u.plan_until) cell.append(el("div", "until " + new Date(u.plan_until).toLocaleDateString(), "muted"));
+  const change = el("button", "Change");
+  change.style.cssText = "display:block;margin-top:4px";
+  change.onclick = ev => {
+    ev.stopPropagation();
+    cell.replaceChildren();
+    const pick = el("select");
+    for (const [value, label] of [["free", "Free"], ["pro", "Pro"]]) { const o = el("option", label); o.value = value; pick.append(o); }
+    pick.value = u.plan || "free";
+    const until = el("input"); until.type = "date"; until.title = "Pro until (empty: no end date)"; until.style.width = "auto";
+    if (u.plan_until) until.value = u.plan_until.slice(0, 10);
+    const save = el("button", "Save", "primary"), cancel = el("button", "Cancel");
+    for (const x of [pick, until, save, cancel]) { x.style.margin = "2px"; x.addEventListener("click", e => e.stopPropagation()); }
+    save.onclick = async () => {
+      save.disabled = true;
+      const { error } = await db.rpc("admin_set_plan", { p_user: u.id, p_plan: pick.value,
+        p_until: pick.value === "pro" && until.value ? new Date(until.value + "T23:59:59").toISOString() : null });
+      if (error) { save.disabled = false; return fail(error); }
+      load();
+    };
+    cancel.onclick = () => planCell(cell, u);
+    cell.append(pick, until, save, cancel);
+  };
+  cell.append(change);
 }
 
 function deviceTable(cell, list) {
