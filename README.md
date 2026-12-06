@@ -87,6 +87,10 @@ FastDL's installer is **not code-signed yet**, so Windows may show "Windows prot
 
 MIT: see [LICENSE](LICENSE). FastDL also uses third-party software (yt-dlp, pywebview, aria2, ffmpeg and others) under their own licenses.
 
+## Name and logo
+
+The MIT license covers the code, not the FastDL name or logo. You are welcome to fork and change the code under its license, but if you publish a modified version, give it a different name and logo, and don't present it as FastDL or as coming from FastDL's developer. Saying it is "based on FastDL" is fine. Builds of a fork also need their own sign-in server: FastDL's accounts, relay and admin page are not part of the license.
+
 ## Files
 
 | File | What it is |
