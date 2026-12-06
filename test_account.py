@@ -22,6 +22,8 @@ class FakeSupabase(BaseHTTPRequestHandler):
     refresh = {}        # live refresh tokens
     answer = "active"   # what check_in says
     checkins = []
+    blocked = False
+    agents = []
     deleted = 0
 
     def log_message(self, *a):
@@ -42,6 +44,10 @@ class FakeSupabase(BaseHTTPRequestHandler):
                 "user": {"email": "user@example.com", "user_metadata": {"full_name": "Test User"}}}
 
     def do_POST(self):
+        FakeSupabase.agents.append(self.headers.get("User-Agent", ""))
+        if FakeSupabase.blocked:  # Cloudflare's bot filter in front of the relay: plain text, no Supabase answer
+            self.send_response(403); self.send_header("Content-Length", "16"); self.end_headers()
+            return self.wfile.write(b"error code: 1010")
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
         assert self.headers["apikey"] == "anon-key"
         url = urllib.parse.urlparse(self.path)
@@ -89,6 +95,7 @@ class AccountTests(unittest.TestCase):
             self.addCleanup(x.stop)
         FakeSupabase.answer, FakeSupabase.checkins, FakeSupabase.refresh = "active", [], {}
         FakeSupabase.deleted = 0
+        FakeSupabase.blocked, FakeSupabase.agents = False, []
         self.a = fastdl_account.Account(self.home, 9614, "1.15")
 
     def sign_in(self):
@@ -194,6 +201,14 @@ class AccountTests(unittest.TestCase):
         self.a.checked_at -= 61
         self.a.check_if_stale()
         self.assertFalse(self.a.allowed(), "a minute later, the next download sees it")
+
+    def test_a_filter_in_between_never_signs_out(self):
+        self.sign_in()
+        self.assertTrue(all(a.startswith("FastDL/1.15") for a in FakeSupabase.agents), "not Python's name (Cloudflare blocks it)")
+        FakeSupabase.blocked = True  # e.g. Cloudflare error 1010 in front of the relay
+        self.a.check()
+        self.assertTrue(self.a.allowed(), "like being offline: still signed in (7-day grace)")
+        self.assertIsNotNone(self.a.state()["email"])
 
     def test_sign_out(self):
         self.sign_in()

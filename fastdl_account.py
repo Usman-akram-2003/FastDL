@@ -108,17 +108,35 @@ class Account:
 
     # ---- Supabase ----
     def _call(self, path, body, token=None):
+        """POST to Supabase (through the relay). A refusal counts as Supabase's own only when it says why in its JSON;
+        anything else in between (Cloudflare's bot filter, a hotel Wi-Fi page) is like being offline (OSError)."""
         req = urllib.request.Request((RELAY_URL or SUPABASE_URL).rstrip("/") + path, json.dumps(body).encode(), method="POST", headers={
             "Content-Type": "application/json", "apikey": SUPABASE_ANON_KEY,
-            "Authorization": "Bearer " + (token or SUPABASE_ANON_KEY)})
-        with urllib.request.urlopen(req, timeout=20) as r:
-            data = r.read()
+            "Authorization": "Bearer " + (token or SUPABASE_ANON_KEY),
+            # Cloudflare (in front of the relay) blocks Python's default "Python-urllib" name: error 1010, 403
+            "User-Agent": f"FastDL/{self.version} (Windows)"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = r.read()
+        except urllib.error.HTTPError as e:
+            try:
+                why = json.loads(e.read() or b"null")
+            except (OSError, ValueError):
+                why = None
+            if not isinstance(why, dict) or not (why.get("error_code") or why.get("code") or why.get("error") or why.get("message")):
+                print(f"FastDL's server {path.split('?')[0]}: {e.code} without Supabase's answer (in between: a filter or proxy)")
+                raise OSError(f"no answer from Supabase ({e.code})") from e
+            e.supabase = why
+            raise
         return json.loads(data) if data else None
 
     def _tokens(self, grant, body):
         try:
             got = self._call(f"/auth/v1/token?grant_type={grant}", body)
         except urllib.error.HTTPError as e:
+            # FastDL's log gets Supabase's reason (an error code like "flow_state_not_found"; never a token)
+            why = getattr(e, "supabase", {})
+            print(f"sign-in {grant}: refused ({e.code}):", why.get("error_code") or why.get("error"), why.get("msg") or why.get("error_description"))
             if e.code in (400, 401, 403, 404):
                 raise SignedOut() from e
             raise
