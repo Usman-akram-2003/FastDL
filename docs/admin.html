@@ -100,7 +100,8 @@ async function start() {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return show("Not set up yet: put the Supabase project address and anon key in this page.");
   db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   $("signIn").onclick = () => db.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname } });
-  $("signOut").onclick = async () => { await db.auth.signOut(); location.replace(location.pathname); };
+  // scope: "local" signs out only this browser tab, never FastDL on Windows/Android
+  $("signOut").onclick = async () => { await db.auth.signOut({ scope: "local" }); location.replace(location.pathname); };
   const { data: { session } } = await db.auth.getSession();
   if (!session) { $("signIn").hidden = false; return show("Sign in with the Google account you made admin."); }
   me = session.user;

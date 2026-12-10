@@ -25,7 +25,8 @@ SUPABASE_ANON_KEY = "sb_publishable_yhLVLNRSnAl92s3sndtJ7g_xIWwH9s2"  # public (
 # it is set: some networks block supabase.co (seen: a mobile carrier in Pakistan). Empty: straight to SUPABASE_URL.
 RELAY_URL = "https://fastdl.usmanakrammu.workers.dev"
 GRACE = 7 * 86400       # offline: keep working this long after the last good check-in
-CHECK_EVERY = 15 * 60  # also before new downloads (check_if_stale): an admin's action shows within a minute of use
+CHECK_EVERY = 15 * 60   # also before new downloads (check_if_stale): an admin's action shows within a minute of use
+ACCESS_MARGIN = 120     # reuse the 1-hour access token until this many seconds before it expires
 PENDING = 600           # a sign-in started in the browser must finish within 10 minutes
 
 
@@ -54,6 +55,10 @@ class SignedOut(Exception):
     """Supabase refused the saved sign-in: it was ended (admin, deactivation) or expired."""
 
 
+class _AccessRejected(SignedOut):
+    """HTTP 401/403 on an API call: a cached access token may simply have expired early."""
+
+
 class Account:
     def __init__(self, home, port, version):
         self.file = os.path.join(home, "account.json")
@@ -79,12 +84,38 @@ class Account:
             json.dump(self.s, f)
         os.replace(self.file + ".tmp", self.file)
 
-    def _refresh_token(self):
-        enc = self.s.get("refresh")
+    def _secret(self, key):
+        enc = self.s.get(key)
         return protect(base64.b64decode(enc), unprotect=True).decode() if enc else None
 
+    def _keep_secret(self, key, value):
+        self.s[key] = base64.b64encode(protect(value.encode())).decode()
+
+    def _refresh_token(self):
+        return self._secret("refresh")
+
     def _keep(self, refresh):
-        self.s["refresh"] = base64.b64encode(protect(refresh.encode())).decode()
+        self._keep_secret("refresh", refresh)
+
+    def _cached_access(self):
+        if time.time() + ACCESS_MARGIN >= self.s.get("access_exp", 0):
+            return None
+        try:
+            return self._secret("access")
+        except (OSError, ValueError):
+            return None
+
+    def _access_token(self, force_refresh=False):
+        """Return a usable access token and whether it was freshly refreshed.
+        Reusing the 1-hour access token avoids rotating the single-use refresh token on every check-in."""
+        if not force_refresh:
+            cached = self._cached_access()
+            if cached:
+                return cached, False
+        refresh = self._refresh_token()
+        if not refresh:
+            return None, False
+        return self._tokens("refresh_token", {"refresh_token": refresh}), True
 
     # ---- what the app asks ----
     @property
@@ -141,6 +172,8 @@ class Account:
                 raise SignedOut() from e
             raise
         self._keep(got["refresh_token"])  # Supabase hands out a new refresh token each time: always keep the latest
+        self._keep_secret("access", got["access_token"])
+        self.s["access_exp"] = time.time() + max(0, int(got.get("expires_in") or 3600))
         user = got.get("user") or {}
         meta = user.get("user_metadata") or {}
         self.s["email"] = user.get("email") or self.s.get("email")
@@ -186,8 +219,8 @@ class Account:
                 "p_device_key": self.s["device"], "p_device_name": (os.environ.get("COMPUTERNAME") or platform.node() or "Windows PC")[:80],
                 "p_platform": "windows", "p_app_version": self.version}, token=access)
         except urllib.error.HTTPError as e:
-            if e.code in (401, 403):  # the access token was refused: its sign-in has ended
-                raise SignedOut() from e
+            if e.code in (401, 403):  # the access token was refused: expired early, or its sign-in has ended
+                raise _AccessRejected() from e
             raise
         if result == "signed_out":
             raise SignedOut()
@@ -203,17 +236,28 @@ class Account:
             self.check()
 
     def check(self):
-        """Renew the sign-in and check in (at start, every 15 minutes, before new downloads). Offline: changes
-        nothing (the 7-day grace)."""
+        """Check in (at start, every 15 minutes, before new downloads). Reuses the 1-hour access token so the
+        single-use refresh token isn't rotated on every check; check_in still checks auth.sessions in Postgres.
+        Offline: changes nothing (the 7-day grace)."""
         if not self.required:
             return
         with self.lock:
             self.checked_at = time.time()
             try:
-                refresh = self._refresh_token()
-                if not refresh:
+                access, refreshed = self._access_token()
+                if not access:
                     return
-                self._check_in(self._tokens("refresh_token", {"refresh_token": refresh}))
+                try:
+                    self._check_in(access)
+                except _AccessRejected:
+                    # A cached access token can be rejected (401) if it expired early (clock skew, sleep/wake):
+                    # try one refresh before deciding the session really ended.
+                    if refreshed:
+                        raise
+                    fresh, _ = self._access_token(force_refresh=True)
+                    if not fresh:
+                        raise
+                    self._check_in(fresh)
             except SignedOut:
                 self._forget("You were signed out. Sign in again to keep using FastDL.")
             except (OSError, ValueError, KeyError):
@@ -223,9 +267,10 @@ class Account:
         with self.lock:
             refresh = self.s.get("refresh")
             try:
-                if refresh:  # end the sign-in on the server too (best effort)
-                    access = self._tokens("refresh_token", {"refresh_token": self._refresh_token()})
-                    self._call("/auth/v1/logout", {}, token=access)
+                if refresh:  # end only this device's sign-in on the server (default scope is global = all devices!)
+                    access, _ = self._access_token()
+                    if access:
+                        self._call("/auth/v1/logout?scope=local", {}, token=access)
             except (SignedOut, OSError, ValueError, KeyError):
                 pass
             self._forget(None)
@@ -235,10 +280,19 @@ class Account:
         is signed out. None, or what went wrong (nothing is deleted then)."""
         with self.lock:
             try:
-                refresh = self._refresh_token()
-                if not refresh:
+                access, refreshed = self._access_token()
+                if not access:
                     return "Sign in first: only a signed-in account can be deleted."
-                self._call("/rest/v1/rpc/delete_my_account", {}, token=self._tokens("refresh_token", {"refresh_token": refresh}))
+                try:
+                    self._call("/rest/v1/rpc/delete_my_account", {}, token=access)
+                except urllib.error.HTTPError as e:
+                    if e.code in (401, 403) and not refreshed:
+                        fresh, _ = self._access_token(force_refresh=True)
+                        self._call("/rest/v1/rpc/delete_my_account", {}, token=fresh)
+                    elif e.code in (401, 403):
+                        raise SignedOut() from e
+                    else:
+                        raise
             except SignedOut:
                 self._forget("You were signed out. Sign in again, then delete the account.")
                 return "You were signed out. Sign in again, then delete the account."
@@ -249,7 +303,7 @@ class Account:
             return None
 
     def _forget(self, message):
-        for k in ("refresh", "email", "name", "last_ok"):
+        for k in ("refresh", "access", "access_exp", "email", "name", "last_ok"):
             self.s.pop(k, None)
         if self.s.get("status") != "disabled":
             self.s.pop("status", None)

@@ -24,6 +24,9 @@ class FakeSupabase(BaseHTTPRequestHandler):
     checkins = []
     blocked = False
     agents = []
+    logouts = []
+    refreshes = 0
+    reject_access = False
     deleted = 0
 
     def log_message(self, *a):
@@ -58,11 +61,15 @@ class FakeSupabase(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": "invalid_grant"})
             return self.reply(200, self.tokens())
         if url.path == "/auth/v1/token" and grant == "refresh_token":
+            FakeSupabase.refreshes += 1
             if not FakeSupabase.refresh.pop(body["refresh_token"], None):  # used once, then replaced
                 return self.reply(400, {"error": "invalid_grant"})
             return self.reply(200, self.tokens())
         if url.path == "/rest/v1/rpc/check_in":
             assert self.headers["Authorization"].startswith("Bearer access-")
+            if FakeSupabase.reject_access:
+                FakeSupabase.reject_access = False
+                return self.reply(401, {"message": "JWT expired"})
             FakeSupabase.checkins.append(body)
             return self.reply(200, FakeSupabase.answer)
         if url.path == "/rest/v1/rpc/delete_my_account":
@@ -70,6 +77,7 @@ class FakeSupabase(BaseHTTPRequestHandler):
             FakeSupabase.deleted += 1
             return self.reply(204)
         if url.path == "/auth/v1/logout":
+            FakeSupabase.logouts.append(urllib.parse.parse_qs(url.query).get("scope", [""])[0])
             return self.reply(204)
         self.reply(404, {})
 
@@ -96,6 +104,7 @@ class AccountTests(unittest.TestCase):
         FakeSupabase.answer, FakeSupabase.checkins, FakeSupabase.refresh = "active", [], {}
         FakeSupabase.deleted = 0
         FakeSupabase.blocked, FakeSupabase.agents = False, []
+        FakeSupabase.logouts, FakeSupabase.refreshes, FakeSupabase.reject_access = [], 0, False
         self.a = fastdl_account.Account(self.home, 9614, "1.15")
 
     def sign_in(self):
@@ -117,14 +126,18 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(self.a.state()["email"], "user@example.com")
         sent = FakeSupabase.checkins[-1]
         self.assertEqual((sent["p_platform"], sent["p_app_version"], len(sent["p_device_key"])), ("windows", "1.15", 32))
-        saved = open(os.path.join(self.home, "account.json"), encoding="utf-8").read()
+        with open(os.path.join(self.home, "account.json"), encoding="utf-8") as f:
+            saved = f.read()
         token = next(iter(FakeSupabase.refresh))
         if os.name == "nt":
             self.assertNotIn(token, saved)  # DPAPI: encrypted for this Windows user
             self.assertNotIn(base64.b64encode(token.encode()).decode(), saved)
+            self.assertNotIn("access-" + token, saved)
         again = fastdl_account.Account(self.home, 9614, "1.15")  # after a restart
         self.assertTrue(again.allowed())
         self.assertEqual(again.s["device"], self.a.s["device"], "the same device, not a new one")
+        again.check()
+        self.assertEqual(FakeSupabase.refreshes, 0, "restart reuses the cached access token instead of rotating refresh")
 
     def test_a_code_without_this_apps_verifier_does_nothing(self):
         self.a.sign_in_url()
@@ -133,14 +146,21 @@ class AccountTests(unittest.TestCase):
         self.assertFalse(self.a.allowed())
         self.assertIn("expired", self.a.finish("good-code"), "one attempt per sign-in")
 
-    def test_daily_check_rotates_the_token(self):
+    def test_daily_check_reuses_access_and_rotates_on_expiry(self):
         self.sign_in()
         first = next(iter(FakeSupabase.refresh))
+        self.a.check()  # access token is still fresh: no refresh needed
+        self.assertIn(first, FakeSupabase.refresh)
+        self.assertEqual(FakeSupabase.refreshes, 0)
+        self.a.s["access_exp"] = time.time() - 1  # access token expired: rotate refresh token
         self.a.check()
         self.assertNotIn(first, FakeSupabase.refresh)
-        self.a.check()  # works with the rotated token
+        self.assertEqual(FakeSupabase.refreshes, 1)
+        FakeSupabase.reject_access = True  # rejected early (clock skew): retries once with a fresh refresh
+        self.a.check()
+        self.assertEqual(FakeSupabase.refreshes, 2)
         self.assertTrue(self.a.allowed())
-        self.assertEqual(len(FakeSupabase.checkins), 3)
+        self.assertEqual(len(FakeSupabase.checkins), 4)
 
     def test_deactivated_user_is_stopped(self):
         self.sign_in()
@@ -152,15 +172,17 @@ class AccountTests(unittest.TestCase):
 
     def test_ended_sign_in_signs_out(self):
         self.sign_in()
-        FakeSupabase.refresh.clear()  # the admin signed this device out: its refresh token no longer works
+        self.a.s["access_exp"] = 0  # force refresh: the admin signed this device out, refresh token is gone
+        FakeSupabase.refresh.clear()
         self.a.check()
         self.assertFalse(self.a.allowed())
         self.assertIsNone(self.a.state()["email"])
         self.assertIn("signed out", self.a.state()["message"])
         self.sign_in()
-        FakeSupabase.answer = "signed_out"
+        FakeSupabase.answer = "signed_out"  # even with a cached access token, check_in reports signed_out immediately
         self.a.check()
         self.assertFalse(self.a.allowed())
+        self.assertEqual(FakeSupabase.refreshes, 1, "check_in='signed_out' signs out without an extra refresh")
 
     def test_offline_keeps_working_for_seven_days(self):
         self.sign_in()
@@ -195,7 +217,7 @@ class AccountTests(unittest.TestCase):
     def test_admin_action_counts_within_a_minute(self):
         self.sign_in()
         self.a.check()  # just checked
-        FakeSupabase.refresh.clear()  # the admin signs this device out
+        FakeSupabase.answer = "signed_out"  # the admin signs this device out
         self.a.check_if_stale()
         self.assertTrue(self.a.allowed(), "checked less than a minute ago: no new check yet")
         self.a.checked_at -= 61
@@ -215,6 +237,7 @@ class AccountTests(unittest.TestCase):
         self.a.sign_out()
         self.assertFalse(self.a.allowed())
         self.assertIsNone(self.a.state()["email"])
+        self.assertEqual(FakeSupabase.logouts, ["local"], "never sign out the user's other devices")
 
 
 class AccountApiTests(unittest.TestCase):

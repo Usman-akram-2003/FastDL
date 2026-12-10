@@ -3057,6 +3057,9 @@ def quit_app():
     M.save()
     if TRAY:
         TRAY.visible = False  # don't leave a ghost icon in the tray
+    # If an account check-in is mid-refresh, wait briefly so a rotated refresh token finishes saving to account.json.
+    if ACCOUNT is not None:
+        ACCOUNT.lock.acquire(timeout=3)
     os._exit(0)
 
 
