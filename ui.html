@@ -447,7 +447,7 @@
     <button class="tb" id="bClear"><svg viewBox="0 0 24 24" style="stroke:var(--err)"><path d="M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3M9 14l2 2 4-4"/></svg>Clear Done</button>
     <button class="tb" id="bGrab" title="List the files a web page links to (pdf, zip, images ...) and download the ones you pick"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14l3 3 5-6"/></svg>Grabber</button>
     <div class="sep"></div>
-    <button class="tb" id="bOptions" title="Connections, folder, speed limit, browser"><svg viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>Options</button>
+    <button class="tb" id="bOptions" title="Connections, folder, speed limit, browser"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</button>
     <button class="tb" id="bSched" title="Set when scheduled downloads start and stop"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M5 3L2 6M19 3l3 3"/></svg>Scheduler</button>
     <button class="tb" id="bSchedOne" title="Add the selected download to the schedule, or take it out"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/></svg><span id="bSchedOneLbl">Schedule</span></button>
     <button class="tb" id="bUpdates" title="Look for a newer FastDL now"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/><path d="M12 8v6M9.5 11.5L12 14l2.5-2.5"/></svg>Updates</button>
@@ -584,7 +584,7 @@
 
 <dialog id="opt" aria-labelledby="optTitle">
   <form method="dialog" id="optForm">
-    <h2 id="optTitle">Options</h2>
+    <h2 id="optTitle">Settings</h2>
     <div class="dbody">
       <fieldset class="optsec">
         <legend>Downloads</legend>
@@ -1356,7 +1356,7 @@ function expandLine(line) {
 const multiLinks = () => [...new Set($("multiText").value.split(/\s+/).filter(l => /^(https?:\/\/|magnet:)/i.test(l)).flatMap(expandLine))];
 function multiCount() {
   const n = multiLinks().length;
-  $("multiCount").textContent = n ? `${n} link${n === 1 ? "" : "s"}. FastDL runs a few at a time (Options: downloads at the same time) and queues the rest.` : "";
+  $("multiCount").textContent = n ? `${n} link${n === 1 ? "" : "s"}. FastDL runs a few at a time (Settings: downloads at the same time) and queues the rest.` : "";
   $("multiStart").disabled = !n;
 }
 const pendingMulti = [];
