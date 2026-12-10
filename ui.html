@@ -287,11 +287,11 @@
   .sp-streaks i:nth-child(3) { top: 54%; width: 420px; height: 2.5px; }
   .sp-streaks i:nth-child(4) { top: 69%; width: 280px; background: linear-gradient(90deg, transparent, var(--sp-streak2), transparent); }
   .sp-streaks i:nth-child(5) { top: 82%; width: 320px; }
-  #splash.active .sp-streaks i:nth-child(1) { animation: spStreak 1.35s .05s cubic-bezier(.22, 1, .36, 1) forwards; }
-  #splash.active .sp-streaks i:nth-child(2) { animation: spStreak 1.25s .18s cubic-bezier(.22, 1, .36, 1) forwards; }
-  #splash.active .sp-streaks i:nth-child(3) { animation: spStreak 1.45s .08s cubic-bezier(.22, 1, .36, 1) forwards; }
-  #splash.active .sp-streaks i:nth-child(4) { animation: spStreak 1.2s .26s cubic-bezier(.22, 1, .36, 1) forwards; }
-  #splash.active .sp-streaks i:nth-child(5) { animation: spStreak 1.3s .14s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-streaks i:nth-child(1) { animation: spStreak 1.95s .06s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-streaks i:nth-child(2) { animation: spStreak 1.85s .28s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-streaks i:nth-child(3) { animation: spStreak 2.1s .12s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-streaks i:nth-child(4) { animation: spStreak 1.8s .42s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-streaks i:nth-child(5) { animation: spStreak 1.9s .22s cubic-bezier(.22, 1, .36, 1) forwards; }
 
   .sp-core { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; margin-top: -28px; }
   .sp-emblem { position: relative; width: 144px; height: 144px; display: flex; align-items: center; justify-content: center; }
@@ -327,7 +327,7 @@
     background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, .42) 50%, transparent 80%);
     transform: translateX(-180%);
   }
-  #splash.active .sp-sheen { animation: spSheen .95s .28s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-sheen { animation: spSheen 1.15s .38s cubic-bezier(.22, 1, .36, 1) forwards; }
 
   .sp-title {
     margin: 22px 0 0; font-size: 36px; font-weight: 800; letter-spacing: -.03em; line-height: 1;
@@ -360,10 +360,10 @@
     transform-origin: left; transform: scaleX(0);
   }
   .sp-lanes span:nth-child(4)::after { background: linear-gradient(90deg, var(--sp-cyan), var(--sp-amber)); }
-  #splash.active .sp-lanes span:nth-child(1)::after { animation: spFill .58s .26s cubic-bezier(.22, 1, .36, 1) forwards; }
-  #splash.active .sp-lanes span:nth-child(2)::after { animation: spFill .62s .34s cubic-bezier(.22, 1, .36, 1) forwards; }
-  #splash.active .sp-lanes span:nth-child(3)::after { animation: spFill .66s .42s cubic-bezier(.22, 1, .36, 1) forwards; }
-  #splash.active .sp-lanes span:nth-child(4)::after { animation: spFill .7s .5s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-lanes span:nth-child(1)::after { animation: spFill .85s .35s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-lanes span:nth-child(2)::after { animation: spFill .92s .55s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-lanes span:nth-child(3)::after { animation: spFill .98s .75s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-lanes span:nth-child(4)::after { animation: spFill 1.05s .95s cubic-bezier(.22, 1, .36, 1) forwards; }
 
   /* Frosted studio badge at bottom */
   .sp-brand {
@@ -1549,32 +1549,29 @@ if (!DIALOG && !SOLO) {
   setInterval(() => { if (!document.hidden) watch(); }, 3000); // also notices the browser finishing the sign-in
 }
 
-// The splash: when FastDL starts, and again whenever its window is opened after being hidden (tray, minimized) for
-// more than 30 s, since FastDL keeps running in the tray and "opening" it usually just shows the window.
-// Click anywhere on it to skip immediately. Other windows (progress, Download File Info) never show it.
+// The splash: on every app launch and whenever FastDL is reopened from the tray/Desktop/Start (called via
+// window.showSplash() by show_window() before the window becomes visible, so there is zero flash underneath).
+// Holds ~2.4 s after the first painted frame; click anywhere to skip immediately.
 (() => {
   const splash = $("splash");
   if (SOLO || DIALOG) return splash.remove();
-  let timer = 0, hiddenAt = 0;
+  let timer = 0, raf = 0;
   const hide = () => {
-    clearTimeout(timer);
+    clearTimeout(timer); cancelAnimationFrame(raf);
     splash.classList.add("gone");
-    timer = setTimeout(() => { splash.hidden = true; splash.classList.remove("active"); }, 400);
+    timer = setTimeout(() => { splash.hidden = true; splash.classList.remove("active"); }, 420);
   };
   const show = () => {
-    clearTimeout(timer);
+    clearTimeout(timer); cancelAnimationFrame(raf);
     splash.classList.remove("active", "gone");
     splash.hidden = false;
-    void splash.offsetWidth; // restart entrance choreography cleanly on every return from tray
+    void splash.offsetWidth; // restart entrance choreography cleanly on every reopen
     splash.classList.add("active");
-    timer = setTimeout(hide, 1450);
+    raf = requestAnimationFrame(() => { timer = setTimeout(hide, 2400); });
   };
+  window.showSplash = show;
   splash.addEventListener("click", hide);
   show();
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) hiddenAt = Date.now();
-    else if (hiddenAt && Date.now() - hiddenAt > 30000) show();
-  });
 })();
 
 if (!DIALOG) { // the Download File Info window doesn't need the live list

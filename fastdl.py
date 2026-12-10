@@ -2810,13 +2810,19 @@ TRAY = None     # the tray icon, once running
 HIDDEN = False  # window hidden in the tray (closed with X, or started with Windows)
 
 
-def show_window():
+def show_window(splash=False):
     """Bring the app window to the front (tray, second launch, the video button's ? icon)."""
     global HIDDEN
     if WINDOW is None:
         webbrowser.open(app_url())
         return
     HIDDEN = False
+    if splash:
+        try:
+            # Show the splash before WINDOW.show() so it covers the window on the very first visible frame.
+            WINDOW.evaluate_js("window.showSplash && window.showSplash()")
+        except Exception:
+            pass
     WINDOW.show()     # pywebview also activates it
     WINDOW.restore()  # un-minimize
     # (no "on_top" trick: pywebview sets that from the calling thread, and WinForms hangs on it)
@@ -3037,7 +3043,7 @@ def start_tray():
         set_autostart(on)
 
     TRAY = pystray.Icon("FastDL", app_icon(64), "FastDL", pystray.Menu(
-        pystray.MenuItem("Open FastDL", lambda: show_window(), default=True),
+        pystray.MenuItem("Open FastDL", lambda: show_window(splash=True), default=True),
         pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda item: settings().get("autostart", True)),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Exit", lambda: quit_app())))

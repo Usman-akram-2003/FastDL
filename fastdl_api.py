@@ -209,7 +209,7 @@ class API(BaseHTTPRequestHandler):
             threading.Thread(target=F.install_update, daemon=True).start()
             return self.send(200, {"ok": True})
         if p == ["api", "show"]:
-            F.show_window()
+            F.show_window(splash=True)
             return self.send(200, {"ok": True})
         if p == ["api", "categories"]:  # the dialog's + button: a category of your own
             name = F.clean(str(body.get("name") or "")).strip()
