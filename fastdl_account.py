@@ -213,10 +213,42 @@ class Account:
                 return "Signed in, but FastDL's server didn't answer. Try again in a moment."
             return None
 
+    def device_name(self):
+        return (os.environ.get("COMPUTERNAME") or platform.node() or "Windows PC")[:80]
+
+    def call_rpc(self, path, body):
+        """Authenticated POST to a Supabase RPC via the relay. Reuses cached 1-hour access token and retries once
+        on 401/403 with a forced refresh. Returns None if offline, signed out, or RPC isn't deployed (404)."""
+        if not self.required or not self.allowed():
+            return None
+        with self.lock:
+            try:
+                access, refreshed = self._access_token()
+                if not access:
+                    return None
+                try:
+                    return self._call(path, body, token=access)
+                except urllib.error.HTTPError as e:
+                    if e.code == 404:
+                        return None
+                    if e.code in (401, 403) and not refreshed:
+                        fresh, _ = self._access_token(force_refresh=True)
+                        if not fresh:
+                            return None
+                        return self._call(path, body, token=fresh)
+                    if e.code in (401, 403):
+                        raise SignedOut() from e
+                    return None
+            except SignedOut:
+                self._forget("You were signed out. Sign in again to keep using FastDL.")
+                return None
+            except (OSError, ValueError, KeyError):
+                return None
+
     def _check_in(self, access):
         try:
             result = self._call("/rest/v1/rpc/check_in", {
-                "p_device_key": self.s["device"], "p_device_name": (os.environ.get("COMPUTERNAME") or platform.node() or "Windows PC")[:80],
+                "p_device_key": self.s["device"], "p_device_name": self.device_name(),
                 "p_platform": "windows", "p_app_version": self.version}, token=access)
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):  # the access token was refused: expired early, or its sign-in has ended

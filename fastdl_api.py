@@ -52,6 +52,8 @@ class API(BaseHTTPRequestHandler):
             problem = F.ACCOUNT.finish(code) if code else "Sign-in was cancelled."
             if not problem:
                 F.show_window()
+                if getattr(F, "SYNC", None) is not None:
+                    threading.Thread(target=F.SYNC.sync_now, daemon=True).start()
             page = ('<!DOCTYPE html><meta charset="utf-8"><title>FastDL</title><body style="font:16px system-ui;margin:3em">'
                     '<h1 style="font-size:22px">FastDL</h1><p>' + html.escape(problem or "You're signed in to FastDL. You can close this tab.") + "</p>")
             return self.send(400 if problem else 200, page.encode(), "text/html; charset=utf-8")
@@ -97,6 +99,8 @@ class API(BaseHTTPRequestHandler):
             return self.send(200, {"enabled": F.MULTILINK, "links": F.links()})
         if self.path == "/api/downloads":
             return self.send(200, [d.info() for d in F.M.all()])
+        if self.path == "/api/sync":
+            return self.send(200, F.SYNC.state() if getattr(F, "SYNC", None) else {"enabled": False, "history": []})
         self.send(404, {"error": "not found"})
 
     def account(self, p):
@@ -140,9 +144,15 @@ class API(BaseHTTPRequestHandler):
                 return self.send(200, F.batch_import(body.get("urls") if isinstance(body, dict) else None))
             except ValueError as e:
                 return self.send(400, {"error": str(e)})
+        if p == ["api", "sync", "now"]:
+            return self.send(200, F.SYNC.sync_now())
+        if p == ["api", "sync", "clear"]:
+            return self.send(200, F.SYNC.clear_cloud_history())
         if p == ["api", "links"]:
             F.MULTILINK = bool(body.get("enabled"))  # applies to downloads that start from now on
             F.settings(multilink=F.MULTILINK)  # kept after a restart (it used to turn back ON every time)
+            if getattr(F, "SYNC", None) is not None:
+                F.SYNC.note_settings_changed()
             return self.send(200, {"enabled": F.MULTILINK, "links": F.links()})
         if p == ["api", "settings"]:  # Options
             o, new = F.options(), {}
@@ -169,7 +179,7 @@ class API(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "The cookies file wasn't found: give its full path, like C:/Users/you/cookies.txt"})
             new["cookies_browser"], new["cookies_file"] = browser, cfile
             new["skip_types"] = " ".join(re.findall(r"[a-z0-9]{1,8}", str(body.get("skip_types", o["skip_types"])).lower()))
-            for k in ("multilink", "ask_browser", "close_done", "dns_fallback", "scan_done"):
+            for k in ("multilink", "ask_browser", "close_done", "dns_fallback", "scan_done", "sync_enabled"):
                 new[k] = bool(body.get(k, o[k]))
             theme = str(body.get("theme", o.get("theme", "dark")) or "dark").strip().lower()
             new["theme"] = theme if theme in ("dark", "light", "system") else "dark"
@@ -180,6 +190,8 @@ class API(BaseHTTPRequestHandler):
                 F.settings(autostart=bool(body["autostart"]))
                 F.set_autostart(bool(body["autostart"]))
             F.apply_options()
+            if getattr(F, "SYNC", None) is not None:
+                F.SYNC.note_settings_changed()
             return self.send(200, F.options())
         if p == ["api", "schedule"]:
             start, stop = str(body.get("start") or ""), str(body.get("stop") or "")
@@ -190,6 +202,8 @@ class API(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "Pick at least one day"})
             sched = {"enabled": bool(body.get("enabled")), "start": start, "stop": stop, "days": sorted(set(days))}
             F.settings(schedule=sched)
+            if getattr(F, "SYNC", None) is not None:
+                F.SYNC.note_settings_changed()
             return self.send(200, sched)
         if p in (["api", "schedule", "start"], ["api", "schedule", "stop"]):
             F.M.run_schedule(p[2] == "start")
@@ -219,6 +233,8 @@ class API(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "Type a name for the category"})
             if name not in F.categories():
                 F.settings(categories=F.settings().get("categories", []) + [name])
+                if getattr(F, "SYNC", None) is not None:
+                    F.SYNC.note_settings_changed()
             return self.send(200, {"name": name, "categories": F.categories(), "folder": F.cat_folder(name)})
         if len(p) == 4 and p[:2] == ["api", "dialog"] and p[3] in ("submit", "cancel") and p[2] in F.DIALOGS:
             if p[3] == "cancel":

@@ -2267,6 +2267,8 @@ class Manager:
             self.items[d.id] = d
             self.dirty = True
         self.kick()
+        if SYNC is not None:
+            SYNC.note_download_changed()
         return d
 
     def kick(self):
@@ -2299,6 +2301,8 @@ class Manager:
         finally:
             self.kick()
             self.power_check()
+            if SYNC is not None:
+                SYNC.note_download_changed()
 
     def finished(self, d):
         """Options on completion."""
@@ -2393,6 +2397,8 @@ class Manager:
         with self.lock:
             self.items.pop(d.id, None)
             self.dirty = True
+        if SYNC is not None:
+            SYNC.note_deleted(d.id)
         if files:
             threading.Thread(target=self._delete_files, args=(d,), daemon=True).start()
 
@@ -2444,7 +2450,7 @@ M = Manager()
 OPTIONS_DEFAULT = {"conns": 8, "max_active": 3, "folder": "", "global_limit": 0, "multilink": True,
                    "ask_browser": True, "skip_smaller_mb": 0, "skip_types": "jpg jpeg png gif webp svg ico bmp",
                    "close_done": True, "dns_fallback": True, "proxy": "", "cookies_browser": "", "cookies_file": "",
-                   "scan_done": False, "theme": "dark"}
+                   "scan_done": False, "theme": "dark", "sync_enabled": True}
 
 
 def options():
@@ -3074,6 +3080,14 @@ _UI_BYTES, _LOGO_BYTES = None, None
 
 import fastdl_account  # Google sign-in (Supabase): required once fastdl_account.SUPABASE_URL is set
 ACCOUNT = fastdl_account.Account(HOME, PORT, APP_VERSION)
+import fastdl_sync  # Cloud sync for portable settings + download history per Google account
+SYNC = fastdl_sync.Sync(
+    HOME, ACCOUNT,
+    lambda: [d.info() for d in M.all()],
+    options,
+    settings,
+    lambda updates: (settings(**updates), apply_options()),
+)
 import fastdl_api  # the localhost HTTP API; it reads this module's state as F.<name>
 fastdl_api.F = sys.modules[__name__]
 API, Server = fastdl_api.API, fastdl_api.Server
@@ -3151,6 +3165,7 @@ if __name__ == "__main__":
         threading.Thread(target=scheduler, daemon=True).start()
         threading.Thread(target=update_checker, daemon=True).start()
         threading.Thread(target=ACCOUNT.loop, daemon=True).start()  # sign-in check at start, then daily
+        threading.Thread(target=SYNC.loop, daemon=True).start()  # cloud sync for settings + history
         threading.Thread(target=warm_video_engine, daemon=True).start()
         # Without the WebView2 runtime pywebview quietly falls back to Windows' ancient built-in engine, which can't
         # draw this UI at all (a blank, unstyled window). So: no window then; the UI opens in the browser instead,

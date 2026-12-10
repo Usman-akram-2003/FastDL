@@ -8,7 +8,15 @@
 // ponytail: Supabase rate-limits sign-ins per address and sees Cloudflare's here; fine at FastDL's size, revisit if
 // sign-ins ever get "too many requests".
 const SUPABASE = "https://viuochfrzqodtrvgmtij.supabase.co";
-const ALLOWED = new Set(["/auth/v1/token", "/auth/v1/logout", "/rest/v1/rpc/check_in", "/rest/v1/rpc/delete_my_account"]);
+const ALLOWED = new Set([
+  "/auth/v1/token",
+  "/auth/v1/logout",
+  "/rest/v1/rpc/check_in",
+  "/rest/v1/rpc/delete_my_account",
+  "/rest/v1/rpc/sync_pull",
+  "/rest/v1/rpc/sync_push",
+  "/rest/v1/rpc/sync_clear_history",
+]);
 
 export default {
   async fetch(request) {

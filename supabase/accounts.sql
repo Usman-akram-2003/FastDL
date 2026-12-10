@@ -158,3 +158,4 @@ grant execute on function public.admin_set_plan(uuid, text, timestamptz) to auth
 
 -- AFTER your first sign-in on the admin page, make yourself the admin (your Google email):
 --   insert into public.admins (user_id) select id from auth.users where email = 'you@gmail.com';
+-- For optional Cloud Sync (portable settings + download history per account), also run supabase/sync.sql once.

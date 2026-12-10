@@ -1195,7 +1195,7 @@
       <section class="table-card glass">
         <div class="filter-bar" id="filterTabs" role="tablist" aria-label="Status filter"></div>
         <div class="table" id="table">
-          <div class="grid head">
+          <div class="grid head" id="tblHead">
             <div>File name</div><div class="r">Size</div><div>Progress</div><div>Status</div>
             <div class="r">Speed</div><div class="r">Conn</div><div>Time left</div><div>Added</div><div class="r">Actions</div>
           </div>
@@ -1420,9 +1420,18 @@
         </div>
       </fieldset>
       <fieldset class="optsec" id="oAccountSec" hidden>
-        <legend>Account</legend>
+        <legend>Account &amp; Cloud Sync</legend>
         <div class="field"><label for="oSignOut"><span id="oAccount"></span></label>
-          <div class="row"><button type="button" class="btn" id="oSignOut">Sign out</button> <button type="button" class="btn" id="oDelete" style="color:#d93025">Delete my account</button></div></div>
+          <div class="row"><button type="button" class="btn" id="oSignOut">Sign out</button> <button type="button" class="btn" id="oDelete" style="color:var(--err)">Delete my account</button></div></div>
+        <label class="chk"><input type="checkbox" id="oSync"> Sync portable settings and download history across my devices</label>
+        <small class="muted">Folders, browser cookies, proxy passwords, and local files never leave this PC.</small>
+        <div class="field">
+          <div class="row">
+            <button type="button" class="btn" id="oSyncNow">Sync now</button>
+            <button type="button" class="btn" id="oSyncClear">Clear cloud history</button>
+          </div>
+          <small class="muted" id="oSyncMsg"></small>
+        </div>
       </fieldset>
       <fieldset class="optsec">
         <legend>Updates</legend>
@@ -1638,6 +1647,7 @@ const ICO_SVG = {
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  cloud: '<path d="M17.5 19H7a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17.2 9.5 3.5 3.5 0 0 1 17.5 19z"/>',
 };
 const ico = n => `<svg viewBox="0 0 24 24">${ICO_SVG[n] || ICO_SVG.file}</svg>`;
 
@@ -1678,7 +1688,7 @@ function typeOf(d) {
   return { cat: "Other", color: "#64748b", icon: "file", ext: (ext || "FILE").toUpperCase().slice(0, 4) };
 }
 const ENGINE = { download: "FastDL", video: "yt-dlp", torrent: "aria2" };
-const LIB_CATS = [["All Downloads", "all"], ["Unfinished", "down"], ["Finished", "check"], ["Scheduled", "clock"]];
+const LIB_CATS = [["All Downloads", "all"], ["Unfinished", "down"], ["Finished", "check"], ["Scheduled", "clock"], ["Cloud History", "cloud"]];
 const TYPE_CATS = [["Video", "video"], ["Music", "music"], ["Documents", "file"], ["Compressed", "zip"], ["Programs", "app"], ["Torrents", "torrent"], ["Other", "folder"]];
 const FILTERS = [
   ["all", "All", () => true],
@@ -1691,7 +1701,7 @@ const FILTERS = [
 const ACTIVE = new Set(["downloading", "queued"]);
 
 let items = [], sel = null, cat = "All Downloads", statusFilter = "all", online = true, net = { enabled: true, links: [] };
-let power = { pending: null, note: "" }, sched = { enabled: false }, customCats = [], upd = {};
+let power = { pending: null, note: "" }, sched = { enabled: false }, customCats = [], upd = {}, syncState = { enabled: true, history: [], count: 0, last_ok: 0, last_error: "" };
 let appOpts = { max_active: 3, version: "", theme: themePref }, accountEmail = "";
 let quiet = 0; // > 0 while many downloads are being added at once (batch, grabber): no progress window for them
 let seen = new Set(), loaded = false; // ids already shown, so only new downloads pop a progress window
@@ -1730,6 +1740,16 @@ function statusPill(d) {
 }
 
 function renderFilters() {
+  if (cat === "Cloud History") {
+    const syncNote = syncState.last_ok ? `Last synced ${when(syncState.last_ok)}` : (syncState.last_error || "Not synced yet");
+    $("filterTabs").innerHTML = `<span class="ftab on">Synced across devices<b>${(syncState.history || []).length}</b></span>
+      <span class="muted" style="font-size:11.5px;margin-left:8px">${esc(syncNote)}</span>
+      <span style="flex:1"></span>
+      <button type="button" class="mini-btn" id="bCloudSyncNow">Sync now</button>`;
+    const sb = $("bCloudSyncNow");
+    if (sb) sb.onclick = async () => { sb.disabled = true; sb.textContent = "Syncing..."; syncState = await (await post("/api/sync/now")).json(); render(); };
+    return;
+  }
   const base = items.filter(d => inCat(d, cat));
   $("filterTabs").innerHTML = FILTERS.map(([key, label, fn]) => {
     const n = base.filter(fn).length;
@@ -1759,6 +1779,39 @@ function renderKPIs() {
 }
 
 function renderRows(list) {
+  const th = $("tblHead");
+  if (th) {
+    th.innerHTML = cat === "Cloud History"
+      ? `<div>File name</div><div class="r">Size</div><div>Source</div><div>Status</div><div class="r">Platform</div><div class="r"></div><div>Device</div><div>Added</div><div class="r">Get</div>`
+      : `<div>File name</div><div class="r">Size</div><div>Progress</div><div>Status</div><div class="r">Speed</div><div class="r">Conn</div><div>Time left</div><div>Added</div><div class="r">Actions</div>`;
+  }
+  if (cat === "Cloud History") {
+    const q = $("q").value.trim().toLowerCase();
+    const hist = (syncState.history || []).filter(r => !q || (r.name || "").toLowerCase().includes(q) || (r.url || "").toLowerCase().includes(q) || (r.device_name || "").toLowerCase().includes(q));
+    if (!hist.length) {
+      $("rows").innerHTML = `<div class="empty">${syncState.enabled ? "No cloud history yet. Downloads from your Windows PCs and Android phones signed in with this Google account appear here." : "Cloud Sync is turned off. Enable it in <b>Settings → Account &amp; Cloud Sync</b>."}</div>`;
+      return;
+    }
+    $("rows").innerHTML = hist.map(r => {
+      const t = typeOf({ name: r.name, url: r.url, kind: r.kind });
+      const devLabel = r.from_this_device ? "This PC" : `${r.platform === "android" ? "Android" : "Windows"}${r.device_name ? " · " + r.device_name : ""}`;
+      const ts = r.added_at ? Date.parse(r.added_at) / 1000 : 0;
+      return `<div class="grid row" data-cloud-url="${esc(r.url)}" data-cloud-id="${esc(r.item_id)}">
+        <div class="name"><span class="ftile" style="color:${t.color};background:${t.color}22">${ico(t.icon)}</span><span title="${esc(r.name || r.url)}">${esc(r.name || host(r.url))}</span></div>
+        <div class="r">${r.size ? size(r.size) : "—"}</div>
+        <div class="muted" title="${esc(r.url)}">${esc(host(r.url))}</div>
+        <div><span class="pill ${esc(r.status === "done" ? "done" : "queued")}">${esc(r.status === "done" ? "Done" : r.status)}</span></div>
+        <div class="r muted">${esc(r.platform === "android" ? "Phone" : "PC")}</div>
+        <div class="r muted">—</div>
+        <div class="muted" title="${esc(devLabel)}">${esc(devLabel)}</div>
+        <div class="muted">${ts ? when(ts) : "—"}</div>
+        <div class="row-acts">
+          <button type="button" data-cloud-dl="${esc(r.url)}" title="Download on this PC" aria-label="Download on this PC">${ico("down")}</button>
+        </div>
+      </div>`;
+    }).join("");
+    return;
+  }
   if (!list.length) {
     $("rows").innerHTML = `<div class="empty">${online ? (items.length ? "No downloads match this filter." : "No downloads yet. Paste a link above, click <b>Add URL</b>, or drop a <code>.torrent</code> file.") : "FastDL is not running. Start it with <code>python fastdl.py</code>"}</div>`;
     return;
@@ -1787,8 +1840,9 @@ function renderRows(list) {
 }
 
 function renderCats() {
+  const catCount = c => c === "Cloud History" ? (syncState.history || []).length : items.filter(d => inCat(d, c)).length;
   const libHtml = `<h2>Library</h2>` + LIB_CATS.map(([c, iconName]) =>
-    `<button type="button" class="cat" aria-current="${c === cat}" data-cat="${esc(c)}">${ico(iconName)}<span>${esc(c)}</span><span class="n">${items.filter(d => inCat(d, c)).length}</span></button>`).join("");
+    `<button type="button" class="cat" aria-current="${c === cat}" data-cat="${esc(c)}">${ico(iconName)}<span>${esc(c)}</span><span class="n">${catCount(c)}</span></button>`).join("");
   const typeHtml = `<h2>File Types</h2>` + [...TYPE_CATS, ...customCats.map(c => [c, "folder"])].map(([c, iconName]) =>
     `<button type="button" class="cat sub" aria-current="${c === cat}" data-cat="${esc(c)}">${ico(iconName)}<span>${esc(c)}</span><span class="n">${items.filter(d => inCat(d, c)).length}</span></button>`).join("");
   $("cats").innerHTML = libHtml + typeHtml;
@@ -2307,7 +2361,7 @@ function render() {
 async function refresh() {
   try {
     let cats;
-    [items, net, power, sched, cats, upd] = await Promise.all(["/api/downloads", "/api/links", "/api/power", "/api/schedule", "/api/categories", "/api/update"]
+    [items, net, power, sched, cats, upd, syncState] = await Promise.all(["/api/downloads", "/api/links", "/api/power", "/api/schedule", "/api/categories", "/api/update", "/api/sync"]
       .map(u => fetch(u).then(r => r.json())));
     customCats = cats.custom;
     online = true;
@@ -2337,8 +2391,18 @@ async function refresh() {
 // ---- interactions ----
 function select(id) { sel = id; render(); document.querySelector(`.row[data-id="${id}"]`)?.focus(); }
 $("rows").addEventListener("click", e => {
+  const dlBtn = e.target.closest("[data-cloud-dl]");
+  if (dlBtn) {
+    e.stopPropagation();
+    const u = dlBtn.dataset.cloudDl;
+    if (u) run(async () => {
+      const r = await post("/api/downloads", { url: u });
+      if (r.ok) { const body = await r.json(); sel = body.id; cat = "All Downloads"; statusFilter = "all"; }
+    });
+    return;
+  }
   const r = e.target.closest(".row");
-  if (!r) return;
+  if (!r || !r.dataset.id) return;
   const id = r.dataset.id, d = items.find(x => x.id === id);
   const actBtn = e.target.closest("[data-act]");
   if (actBtn && d) {
@@ -2467,9 +2531,34 @@ $("bOptions").onclick = async () => {
   $("oSkipMb").value = o.skip_smaller_mb; $("oSkipTypes").value = o.skip_types; $("optErr").textContent = "";
   $("oCloseDone").checked = o.close_done; $("oScan").checked = o.scan_done; $("oDns").checked = o.dns_fallback; $("oProxy").value = o.proxy;
   $("oCookieBrowser").value = o.cookies_browser; $("oCookieFile").value = o.cookies_file;
+  $("oSync").checked = o.sync_enabled !== false;
+  const fmtSync = st => st.last_error ? st.last_error : st.last_ok ? `Last synced: ${when(st.last_ok)} · ${st.count || 0} items in cloud history.` : "Not synced yet.";
+  $("oSyncMsg").textContent = fmtSync(syncState);
   accountState().then(a => { $("oAccountSec").hidden = !a.email; $("oAccount").textContent = a.email ? `Signed in as ${a.email}` : ""; });
   $("oVersion").textContent = `This is FastDL ${o.version}.`; $("oUpdMsg").textContent = "";
   $("opt").showModal();
+};
+$("oSyncNow").onclick = async () => {
+  $("oSyncNow").disabled = true; $("oSyncMsg").textContent = "Syncing...";
+  try {
+    syncState = await (await post("/api/sync/now")).json();
+    $("oSyncMsg").textContent = syncState.last_error ? syncState.last_error : `Synced · ${syncState.count || 0} items in cloud history.`;
+    const o = await (await fetch("/api/settings")).json();
+    if (o.theme) applyTheme(o.theme, true);
+    render();
+  } catch { $("oSyncMsg").textContent = "Couldn't reach FastDL."; }
+  finally { $("oSyncNow").disabled = false; }
+};
+$("oSyncClear").onclick = async () => {
+  if (!confirm("Clear your synced download history from the cloud? Files and local lists on this PC stay untouched.")) return;
+  $("oSyncClear").disabled = true; $("oSyncMsg").textContent = "Clearing cloud history...";
+  try {
+    const r = await (await post("/api/sync/clear")).json();
+    syncState = r;
+    $("oSyncMsg").textContent = r.ok ? "Cloud history cleared." : (r.error || "Could not clear cloud history.");
+    render();
+  } catch { $("oSyncMsg").textContent = "Couldn't reach FastDL."; }
+  finally { $("oSyncClear").disabled = false; }
 };
 $("oTheme").onchange = () => applyTheme($("oTheme").value, false);
 $("opt").addEventListener("close", () => { if ($("opt").returnValue !== "save") applyTheme(themeBeforeOpt, false); });
@@ -2488,7 +2577,7 @@ $("optForm").addEventListener("submit", async e => {
   if (e.submitter?.value !== "save") return;
   e.preventDefault();
   const r = await post("/api/settings", {
-    theme: $("oTheme").value,
+    theme: $("oTheme").value, sync_enabled: $("oSync").checked,
     conns: +$("oConns").value, max_active: +$("oActive").value, folder: $("oFolder").value.trim(),
     global_limit: Math.max(0, +$("oLimit").value || 0) * 1024, multilink: $("oMulti").checked, autostart: $("oAuto").checked,
     ask_browser: $("oAsk").checked, skip_smaller_mb: +$("oSkipMb").value || 0, skip_types: $("oSkipTypes").value,
