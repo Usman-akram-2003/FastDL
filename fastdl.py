@@ -2925,7 +2925,7 @@ def open_progress(did):
         return True
     import webview
     w = webview.create_window(progress_title(d), app_url(f"?progress={did}"),
-                              width=680, height=580, min_size=(520, 420))
+                              width=700, height=610, min_size=(540, 460))
     w.events.closed += lambda: PROGRESS.pop(did, None)
     PROGRESS[did] = w
     return True

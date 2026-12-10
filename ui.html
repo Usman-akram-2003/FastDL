@@ -631,98 +631,181 @@
   .big .edge { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.28); }
   html[data-theme="light"] .big .edge { background: rgba(0,0,0,.22); }
 
-  /* Standalone progress window (?progress=<id>) & inline modal */
+  /* Standalone progress window (?progress=<id>) & inline modal — redesigned to match A+D+E workbench */
   #pw {
     position: fixed; inset: 0; margin: auto; width: min(700px, calc(100vw - 24px)); height: fit-content; max-height: calc(100vh - 24px);
-    padding: 0; border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); color: var(--fg); background: var(--win); overflow: auto; z-index: 20;
+    padding: 0; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); color: var(--fg); background: var(--bg-ambient); overflow: hidden; z-index: 20;
   }
   #pw.moved { inset: auto; }
   .solo .app { display: none; }
-  .solo body { background: var(--win); }
-  .solo #pw { position: static; width: auto; max-height: none; border: 0; border-radius: 0; box-shadow: none; margin: 0; overflow: visible; }
+  .solo body { background: var(--bg-ambient); overflow: hidden; }
+  .solo #pw { position: static; width: 100%; height: 100vh; max-height: none; border: 0; border-radius: 0; box-shadow: none; margin: 0; display: flex; flex-direction: column; }
   .solo .pwhead { display: none; }
 
   /* Standalone Download File Info (?dialog=<id>, fixed 800x360 window) */
   .dmode .app { display: none; }
-  .dmode body { background: var(--win); }
-  #dfi { padding: 14px 18px; display: flex; flex-direction: column; gap: 9px; }
-  #dfi[hidden] { display: none; }
-  .dfimain { display: flex; gap: 18px; }
-  .dfigrid { flex: 1; min-width: 0; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
-  .dfigrid > label { text-align: right; color: var(--fg2); font-weight: 500; }
-  .dfigrid .row { display: flex; gap: 6px; min-width: 0; height: auto; padding: 0; border: 0; background: none; cursor: default; }
-  .dfigrid .row:hover { background: none; }
-  .dfigrid .row[hidden] { display: none; }
-  .dfigrid input, .dfigrid select { flex: 1; min-width: 0; height: 29px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: var(--surface); color: var(--fg); }
-  .dfigrid input:focus, .dfigrid select:focus { outline: 0; border-color: var(--accent); }
-  .dfigrid input[readonly] { background: var(--surface-2); color: var(--muted); }
-  .btn.sq { width: 32px; min-width: 32px; height: 29px; padding: 0; }
-  .dfirem { margin: 0; padding: 4px 10px 8px; border: 1px solid var(--line); border-radius: 6px; }
-  .dfirem legend { padding: 0 4px; color: var(--fg2); }
-  .dfirem input#dfiCatPath { width: 100%; height: 26px; }
-  .dfiside { flex: none; width: 92px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
-  .dfiside .ext {
-    width: 54px; height: 60px; display: grid; place-items: end center; padding-bottom: 8px; border-radius: 8px;
-    background: linear-gradient(135deg, #2f81f7, #1557bc); color: #fff; font-weight: 700; font-size: 11px; letter-spacing: .04em;
+  .dmode body { background: var(--bg-ambient); overflow: hidden; }
+  #dfi {
+    height: 100vh; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; overflow: hidden;
   }
-  .dfifoot { display: flex; justify-content: center; gap: 10px; }
-  .dfifoot .btn { min-width: 138px; height: 32px; }
+  #dfi[hidden] { display: none; }
+  .dfi-hero {
+    display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 10px;
+    background: var(--glass); border: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--spec); flex: none;
+  }
+  .dfi-tile {
+    width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; flex: none;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .dfi-tile svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+  .dfi-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .dfi-fname-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .dfi-fname { font-size: 14px; font-weight: 700; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dfi-ext {
+    padding: 1px 6px; border-radius: 5px; font-size: 10px; font-weight: 700; letter-spacing: .05em;
+    background: var(--accent-soft); color: var(--accent); flex: none;
+  }
+  #dfiUrl {
+    width: 100%; border: 0; padding: 0; background: none; color: var(--muted); font-size: 11.5px;
+    outline: 0; overflow: hidden; text-overflow: ellipsis;
+  }
+  .dfi-size-box {
+    flex: none; padding: 7px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line);
+    text-align: right; font-variant-numeric: tabular-nums;
+  }
+  .dfi-size-box small { display: block; font-size: 9.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .dfi-size-box b { font-size: 14px; font-weight: 700; color: var(--fg); }
 
+  .dfi-card {
+    flex: 1; min-height: 0; padding: 12px 14px; border-radius: 10px;
+    background: var(--glass); border: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--spec);
+    display: flex; flex-direction: column; justify-content: center; gap: 10px;
+  }
+  .dfi-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .dfi-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .dfi-field > label { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .dfi-inline { display: flex; gap: 6px; min-width: 0; align-items: center; }
+  .dfi-inline[hidden] { display: none; }
+  .dfi-field input, .dfi-field select {
+    flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px;
+    font: inherit; background: var(--surface); color: var(--fg); outline: 0;
+  }
+  .dfi-field input:focus, .dfi-field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .btn.sq { width: 32px; min-width: 32px; height: 32px; padding: 0; display: inline-grid; place-items: center; }
+  .btn.sq svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+  .dfi-rembar {
+    display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 7px;
+    background: var(--surface-2); border: 1px solid var(--line2); font-size: 12px;
+  }
+  .dfi-rembar .chk { flex: none; color: var(--fg2); }
+  #dfiCatPath {
+    flex: 1; min-width: 0; border: 0; background: none; color: var(--muted); font-size: 11.5px;
+    text-align: right; outline: 0; overflow: hidden; text-overflow: ellipsis;
+  }
+  .dfifoot { display: flex; align-items: center; gap: 8px; flex: none; }
+  .dfifoot .derr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dfifoot .btn { height: 34px; padding: 0 15px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+  .dfifoot .btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Progress window internal layout */
   .pwhead {
-    position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; height: 36px; padding-left: 12px;
-    background: var(--bar); border-bottom: 1px solid var(--line); cursor: move; user-select: none; font-weight: 600;
+    display: flex; align-items: center; gap: 8px; height: 36px; padding-left: 14px;
+    background: var(--glass-2); border-bottom: 1px solid var(--line); cursor: move; user-select: none; font-weight: 600; flex: none;
   }
   .pwhead span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pwhead button { width: 42px; height: 36px; border: 0; background: none; cursor: pointer; font-size: 14px; }
   .pwhead button:hover { background: var(--err); color: #fff; }
-  .pwbody { padding: 14px; display: flex; flex-direction: column; gap: 11px; }
-  .pwbox { border: 1px solid var(--line); border-radius: 0 6px 6px 6px; padding: 10px 14px; min-height: 174px; background: var(--surface); }
-  .pwbox[hidden] { display: none; }
-  .pwtabs { display: flex; gap: 2px; }
+
+  .pwbody { flex: 1; min-height: 0; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+  .pw-hero {
+    padding: 12px 14px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 var(--spec); display: flex; flex-direction: column; gap: 9px; flex: none;
+  }
+  .pw-top { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .pw-tile {
+    width: 38px; height: 38px; border-radius: 9px; display: grid; place-items: center; flex: none;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .pw-tile svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+  .pw-id { flex: 1; min-width: 0; }
+  .pw-fname { font-size: 13.5px; font-weight: 700; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pwurl { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; margin-top: 1px; }
+  .pw-right { display: flex; align-items: center; gap: 9px; flex: none; }
+  .pw-pct { font-size: 20px; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--fg); }
+
+  .pwfill { height: 9px; border-radius: 99px; background: var(--track); overflow: hidden; }
+  .pwfill i { display: block; height: 100%; border-radius: 99px; transition: width .35s; background: linear-gradient(90deg, var(--accent-2), #3898ff); }
+  .pwfill.paused i { background: var(--warn); }
+  .pwfill.error i { background: var(--err); }
+  .pwfill.done i { background: var(--ok); }
+
+  .pw-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; font-variant-numeric: tabular-nums; }
+  .pw-kpi { padding: 6px 9px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line2); min-width: 0; }
+  .pw-kpi small { display: block; font-size: 9.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .pw-kpi b { display: block; font-size: 12px; font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+
+  .pw-card {
+    border-radius: 10px; background: var(--glass); border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 var(--spec); overflow: hidden; flex: none;
+  }
+  .pwtabs { display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 10px; background: var(--surface-2); border-bottom: 1px solid var(--line); }
   .pwtabs button[hidden] { display: none; }
   .pwtabs button {
-    padding: 6px 12px; border: 1px solid var(--line); border-bottom: 0; border-radius: 6px 6px 0 0;
-    background: var(--surface-2); color: var(--muted); cursor: pointer; margin-bottom: -1px; font-weight: 500;
+    height: 34px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent;
+    background: none; color: var(--muted); cursor: pointer; font-weight: 600; font-size: 12px;
   }
-  .pwtabs button[aria-selected="true"] { background: var(--surface); color: var(--fg); font-weight: 600; position: relative; }
+  .pwtabs button:hover { color: var(--fg); }
+  .pwtabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+  .pwbox { padding: 11px 14px; min-height: 126px; }
+  .pwbox[hidden] { display: none; }
+  .pw-status-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; align-items: start; }
+  .pwgrid { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 5px 10px; margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .pwgrid dt { color: var(--muted); }
+  .pwgrid dd { margin: 0; overflow-wrap: anywhere; color: var(--fg); font-weight: 500; }
+  .pw-spark-col { display: flex; flex-direction: column; gap: 6px; }
+  .pw-spark-col h6 { margin: 0; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); display: flex; justify-content: space-between; }
+  #pwSum { width: 100%; height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--fg); font: inherit; font-size: 11.5px; outline: 0; }
+  #pwSum:focus { border-color: var(--accent); }
+  #pwSumNote { font-size: 11px; display: block; margin-top: 2px; }
+
   .flist.gbox { max-height: 250px; }
   #grabType { height: 30px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--fg); font: inherit; }
   .gbox .frow { grid-template-columns: 18px minmax(0, 1fr) 70px; }
-  #pwSum { width: 100%; height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); color: var(--fg); font: inherit; font-size: 12px; }
-  #pwSumNote { font-size: 11.5px; display: block; margin-top: 2px; }
   .filesbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .filesbar .btn { height: 30px; }
-  .flist { max-height: 132px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+  .filesbar .btn { height: 28px; padding: 0 10px; font-size: 12px; }
+  .flist { max-height: 112px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
   .frow {
     display: grid; grid-template-columns: 18px minmax(0, 1fr) 80px 52px; gap: 8px; align-items: center; padding: 4px 8px;
     border-bottom: 1px solid var(--line2); cursor: pointer; font-variant-numeric: tabular-nums;
   }
   .frow span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .frow span:nth-child(n+3) { text-align: right; color: var(--muted); }
-  .pwform { display: flex; flex-direction: column; gap: 11px; }
-  .pwform p { margin: 0; font-size: 12px; }
-  .pwform fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 7px; }
-  .pwform legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+  .pwform { display: flex; flex-direction: column; gap: 9px; }
+  .pwform p { margin: 0; font-size: 11.5px; }
+  .pwform fieldset { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
+  .pwform legend { padding: 0; margin-bottom: 6px; font-weight: 600; grid-column: 1 / -1; }
   .chk { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   .chk input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
   .limrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-  .limrow input { width: 110px; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); font: inherit; }
+  .limrow input { width: 110px; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font: inherit; }
   .limrow input:disabled { opacity: .5; }
-  .pwurl { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 8px; font-size: 12px; }
-  .pwgrid { display: grid; grid-template-columns: 146px minmax(0, 1fr); gap: 5px 10px; margin: 0; font-variant-numeric: tabular-nums; }
-  .pwgrid dt { color: var(--muted); }
-  .pwgrid dd { margin: 0; overflow-wrap: anywhere; color: var(--fg); }
-  .pwfill { height: 18px; border: 1px solid var(--line); border-radius: 5px; background: var(--track); overflow: hidden; }
-  .pwfill i { display: block; height: 100%; transition: width .35s; background: linear-gradient(90deg, var(--accent-2), #3898ff); }
-  .pwfill.paused i { background: var(--warn); }
-  .pwbtns { display: flex; gap: 10px; }
-  .pwbtns .btn { min-width: 110px; height: 32px; }
-  .pwcap { text-align: center; color: var(--muted); font-size: 11.5px; }
-  .pwlinks { color: var(--muted); font-size: 11.5px; }
-  .pwtable { border: 1px solid var(--line); border-radius: 6px; max-height: 138px; overflow: auto; font-variant-numeric: tabular-nums; background: var(--surface); }
-  .pwrow { display: grid; grid-template-columns: 44px 106px minmax(0, 1fr); gap: 8px; padding: 4px 10px; border-bottom: 1px solid var(--line2); font-size: 12px; }
+
+  #pwMore {
+    flex: 1; min-height: 0; padding: 10px 12px; border-radius: 10px;
+    background: var(--glass); border: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--spec);
+    display: flex; flex-direction: column; gap: 7px; overflow: hidden;
+  }
+  .pw-more-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; }
+  .pwcap { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .pwlinks { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #pwConnBar.seg-map { display: grid; grid-template-columns: repeat(60, 1fr); gap: 2px; flex: none; }
+  #pwConnBar.seg-map i { aspect-ratio: auto; height: 7px; border-radius: 2px; }
+  .pwtable { flex: 1; min-height: 76px; border: 1px solid var(--line); border-radius: 7px; overflow: auto; font-variant-numeric: tabular-nums; background: var(--surface); }
+  .pwrow { display: grid; grid-template-columns: 38px 94px minmax(0, 1fr); gap: 8px; padding: 4px 10px; border-bottom: 1px solid var(--line2); font-size: 11.5px; }
   .pwrow span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pwth { position: sticky; top: 0; background: var(--surface-2); font-weight: 600; color: var(--muted); }
+  .pwth { position: sticky; top: 0; background: var(--surface-2); font-weight: 700; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .pwbtns { display: flex; align-items: center; gap: 8px; flex: none; }
+  .pwbtns .btn { min-width: 106px; height: 32px; }
 
   /* 4. Bottom Status Bar */
   footer {
@@ -1141,109 +1224,152 @@
   <footer id="status"></footer>
 </div>
 
-<!-- Download File Info: shown alone in its own window (?dialog=<id>), like IDM's -->
+<!-- Download File Info: shown alone in its own window (?dialog=<id>) -->
 <form id="dfi" hidden>
-  <div class="dfimain">
-    <div class="dfigrid">
-      <label for="dfiUrl">URL</label><input id="dfiUrl" readonly>
-      <label for="dfiCat">Category</label>
-      <div class="row">
-        <select id="dfiCat"></select>
-        <button type="button" class="btn sq" id="dfiAddCat" title="New category" aria-label="New category">+</button>
-        <span id="dfiNewCat" hidden class="row">
-          <input id="dfiNewCatName" placeholder="New category name" aria-label="New category name">
-          <button type="button" class="btn" id="dfiNewCatOk">Add</button>
-        </span>
+  <div class="dfi-hero">
+    <div class="dfi-tile" id="dfiTile"></div>
+    <div class="dfi-meta">
+      <div class="dfi-fname-row">
+        <span class="dfi-fname" id="dfiFileName">Download</span>
+        <span class="dfi-ext" id="dfiExt">FILE</span>
       </div>
-      <label for="dfiSave">Save As</label>
-      <div class="row">
-        <input id="dfiSave" list="dfiRecent" required spellcheck="false"><datalist id="dfiRecent"></datalist>
-        <button type="button" class="btn sq" id="dfiBrowse" title="Choose folder" aria-label="Choose folder">...</button>
-      </div>
-      <span></span>
-      <fieldset class="dfirem">
-        <legend><label class="chk"><input type="checkbox" id="dfiRemember"><span>Remember this path for "<span id="dfiCatName"></span>" category</span></label></legend>
-        <input id="dfiCatPath" readonly aria-label="Saved path for this category">
-      </fieldset>
-      <label for="dfiDesc">Description</label><input id="dfiDesc">
+      <input id="dfiUrl" readonly aria-label="Download URL">
     </div>
-    <div class="dfiside"><div class="ext" id="dfiExt">FILE</div><b id="dfiSize"></b></div>
+    <div class="dfi-size-box"><small>File Size</small><b id="dfiSize">—</b></div>
   </div>
-  <div class="derr" id="dfiErr"></div>
+
+  <div class="dfi-card">
+    <div class="dfi-row2">
+      <div class="dfi-field">
+        <label for="dfiCat">Category</label>
+        <div class="dfi-inline">
+          <select id="dfiCat"></select>
+          <button type="button" class="btn sq" id="dfiAddCat" title="New category" aria-label="New category">+</button>
+          <span id="dfiNewCat" hidden class="dfi-inline" style="flex:1">
+            <input id="dfiNewCatName" placeholder="New category" aria-label="New category name">
+            <button type="button" class="btn" id="dfiNewCatOk" style="height:32px;padding:0 10px">Add</button>
+          </span>
+        </div>
+      </div>
+      <div class="dfi-field">
+        <label for="dfiDesc">Description (optional)</label>
+        <input id="dfiDesc" placeholder="Add a note for this download...">
+      </div>
+    </div>
+
+    <div class="dfi-field">
+      <label for="dfiSave">Save As</label>
+      <div class="dfi-inline">
+        <input id="dfiSave" list="dfiRecent" required spellcheck="false"><datalist id="dfiRecent"></datalist>
+        <button type="button" class="btn sq" id="dfiBrowse" title="Choose folder" aria-label="Choose folder"><svg viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg></button>
+      </div>
+    </div>
+
+    <div class="dfi-rembar">
+      <label class="chk"><input type="checkbox" id="dfiRemember"><span>Remember folder for "<span id="dfiCatName"></span>"</span></label>
+      <input id="dfiCatPath" readonly aria-label="Saved path for this category">
+    </div>
+  </div>
+
   <div class="dfifoot">
-    <button type="button" class="btn" id="dfiLater">Download Later</button>
-    <button class="btn primary" id="dfiStart">Start Download</button>
+    <div class="derr" id="dfiErr"></div>
     <button type="button" class="btn" id="dfiCancel">Cancel</button>
+    <button type="button" class="btn" id="dfiLater"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Download Later</button>
+    <button class="btn primary" id="dfiStart"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Start Download</button>
   </div>
 </form>
 
 <dialog id="pw" aria-labelledby="pwTitle">
   <div class="pwhead" id="pwHead"><span id="pwTitle"></span><button id="pwX" aria-label="Close">&#x2715;</button></div>
   <div class="pwbody">
-    <div>
-    <div class="pwtabs" role="tablist" aria-label="Download window">
-      <button role="tab" id="tabStatus" aria-controls="panStatus" aria-selected="true">Download status</button>
-      <button role="tab" id="tabLimit" aria-controls="panLimit" aria-selected="false" tabindex="-1">Speed Limiter</button>
-      <button role="tab" id="tabDone" aria-controls="panDone" aria-selected="false" tabindex="-1">Options on completion</button>
-      <button role="tab" id="tabFiles" aria-controls="panFiles" aria-selected="false" tabindex="-1" hidden>Files</button>
-    </div>
-    <div class="pwbox" role="tabpanel" id="panStatus" aria-labelledby="tabStatus">
-      <div class="pwurl" id="pwUrl"></div>
-      <dl class="pwgrid">
-        <dt>Status</dt><dd id="pwStatus"></dd>
-        <dt>File size</dt><dd id="pwSize"></dd>
-        <dt>Downloaded</dt><dd id="pwGot"></dd>
-        <dt>Transfer rate</dt><dd id="pwRate"></dd>
-        <dt>Time left</dt><dd id="pwLeft"></dd>
-        <dt>Resume capability</dt><dd id="pwResume"></dd>
-        <dt>Checksum</dt><dd><input id="pwSum" spellcheck="false" placeholder="paste the MD5 / SHA-256 the site shows" aria-label="Checksum"><span id="pwSumNote"></span></dd>
-      </dl>
-    </div>
-    <div class="pwbox pwform" role="tabpanel" id="panLimit" aria-labelledby="tabLimit" hidden>
-      <label class="chk"><input type="checkbox" id="pwLimOn"> Use speed limiter</label>
-      <label class="limrow" for="pwLim">Maximum download speed for this download
-        <span><input type="number" id="pwLim" min="1" step="10" value="500" inputmode="numeric"> KBytes/sec</span></label>
-      <p class="muted">Takes effect right away, also in the middle of a download. All connections share this limit.
-        Current speed: <b id="pwLimNow">-</b></p>
-    </div>
-    <div class="pwbox pwform" role="tabpanel" id="panFiles" aria-labelledby="tabFiles" hidden>
-      <div class="filesbar">
-        <button type="button" class="btn" id="fAll">Select all</button>
-        <button type="button" class="btn" id="fNone">Select none</button>
-        <span class="muted" id="fSum"></span>
-        <span style="flex:1"></span>
-        <button type="button" class="btn primary" id="fApply">Start Download</button>
+    <div class="pw-hero">
+      <div class="pw-top">
+        <div class="pw-tile" id="pwTile"></div>
+        <div class="pw-id">
+          <div class="pw-fname" id="pwName">Download</div>
+          <div class="pwurl" id="pwUrl"></div>
+        </div>
+        <div class="pw-right">
+          <span class="pill downloading" id="pwBadge">Downloading</span>
+          <span class="pw-pct" id="pwPct">0%</span>
+        </div>
       </div>
-      <div class="flist" id="fList" role="group" aria-label="Files in this torrent"></div>
+      <div class="pwfill" id="pwFill"><i></i></div>
+      <div class="pw-kpis">
+        <div class="pw-kpi"><small>Downloaded</small><b id="pwGot">0 B</b></div>
+        <div class="pw-kpi"><small>Transfer Rate</small><b id="pwRate">0 B/s</b></div>
+        <div class="pw-kpi"><small>Time Left</small><b id="pwLeft">—</b></div>
+        <div class="pw-kpi"><small>Connections</small><b id="pwConnCnt">0 active</b></div>
+      </div>
     </div>
-    <div class="pwbox pwform" role="tabpanel" id="panDone" aria-labelledby="tabDone" hidden>
-      <fieldset>
-        <legend>When this download finishes</legend>
-        <label class="chk"><input type="radio" name="onDone" value="nothing"> Do nothing</label>
-        <label class="chk"><input type="radio" name="onDone" value="open"> Open the file</label>
-        <label class="chk"><input type="radio" name="onDone" value="folder"> Open the folder</label>
-        <label class="chk"><input type="radio" name="onDone" value="sleep"> Put the computer to sleep</label>
-        <label class="chk"><input type="radio" name="onDone" value="shutdown"> Shut down the computer</label>
-      </fieldset>
-      <p class="muted">Sleep and shut down wait until every other download has finished too.
-        Shut down gives you 60 seconds to cancel.</p>
+
+    <div class="pw-card">
+      <div class="pwtabs" role="tablist" aria-label="Download window">
+        <button role="tab" id="tabStatus" aria-controls="panStatus" aria-selected="true">Status</button>
+        <button role="tab" id="tabLimit" aria-controls="panLimit" aria-selected="false" tabindex="-1">Speed Limiter</button>
+        <button role="tab" id="tabDone" aria-controls="panDone" aria-selected="false" tabindex="-1">On Completion</button>
+        <button role="tab" id="tabFiles" aria-controls="panFiles" aria-selected="false" tabindex="-1" hidden>Files</button>
+      </div>
+      <div class="pwbox" role="tabpanel" id="panStatus" aria-labelledby="tabStatus">
+        <div class="pw-status-grid">
+          <dl class="pwgrid">
+            <dt>Status</dt><dd id="pwStatus"></dd>
+            <dt>File size</dt><dd id="pwSize"></dd>
+            <dt>Resume</dt><dd id="pwResume"></dd>
+            <dt>Checksum</dt><dd><input id="pwSum" spellcheck="false" placeholder="MD5 / SHA-256..." aria-label="Checksum"><span id="pwSumNote"></span></dd>
+          </dl>
+          <div class="pw-spark-col">
+            <h6><span>Speed · last 60 s</span><span id="pwPeak">—</span></h6>
+            <div id="pwSpark"></div>
+          </div>
+        </div>
+      </div>
+      <div class="pwbox pwform" role="tabpanel" id="panLimit" aria-labelledby="tabLimit" hidden>
+        <label class="chk"><input type="checkbox" id="pwLimOn"> Use speed limiter for this download</label>
+        <label class="limrow" for="pwLim">Maximum download speed
+          <span><input type="number" id="pwLim" min="1" step="10" value="500" inputmode="numeric"> KB/s</span></label>
+        <p class="muted">Applies immediately across all connections. Current speed: <b id="pwLimNow">-</b></p>
+      </div>
+      <div class="pwbox pwform" role="tabpanel" id="panFiles" aria-labelledby="tabFiles" hidden>
+        <div class="filesbar">
+          <button type="button" class="btn" id="fAll">Select all</button>
+          <button type="button" class="btn" id="fNone">Select none</button>
+          <span class="muted" id="fSum"></span>
+          <span style="flex:1"></span>
+          <button type="button" class="btn primary" id="fApply">Start Download</button>
+        </div>
+        <div class="flist" id="fList" role="group" aria-label="Files in this torrent"></div>
+      </div>
+      <div class="pwbox pwform" role="tabpanel" id="panDone" aria-labelledby="tabDone" hidden>
+        <fieldset>
+          <legend>When this download finishes</legend>
+          <label class="chk"><input type="radio" name="onDone" value="nothing"> Do nothing</label>
+          <label class="chk"><input type="radio" name="onDone" value="open"> Open the file</label>
+          <label class="chk"><input type="radio" name="onDone" value="folder"> Open the folder</label>
+          <label class="chk"><input type="radio" name="onDone" value="sleep"> Sleep computer</label>
+          <label class="chk"><input type="radio" name="onDone" value="shutdown"> Shut down computer</label>
+        </fieldset>
+        <p class="muted">Sleep and shut down wait until every other download finishes too (60 s cancel window).</p>
+      </div>
     </div>
-    </div>
-    <div class="pwfill" id="pwFill"><i></i></div>
-    <div class="pwbtns">
-      <button class="btn" id="pwMoreBtn" aria-expanded="true">&lt;&lt; Hide details</button>
-      <span style="flex:1"></span>
-      <button class="btn" id="pwPause" autofocus>Pause</button>
-      <button class="btn" id="pwCancel">Cancel</button>
-    </div>
-    <div id="pwMore" style="display:flex;flex-direction:column;gap:8px">
-      <div class="pwcap">Start positions and download progress by connections</div>
-      <div class="big" id="pwConnBar"></div>
-      <div class="pwlinks" id="pwLinks"></div>
+
+    <div id="pwMore">
+      <div class="pw-more-head">
+        <span class="pwcap" id="pwMapCap">Segment map · connections</span>
+        <span class="pwlinks" id="pwLinks"></span>
+      </div>
+      <div class="seg-map" id="pwConnBar"></div>
       <div class="pwtable">
-        <div class="pwrow pwth"><span>N.</span><span>Downloaded</span><span>Info</span></div>
+        <div class="pwrow pwth"><span>#</span><span>Downloaded</span><span>Info</span></div>
         <div id="pwRows"></div>
       </div>
+    </div>
+
+    <div class="pwbtns">
+      <button class="btn" id="pwMoreBtn" aria-expanded="true">▾ Hide details</button>
+      <span style="flex:1"></span>
+      <button class="btn primary" id="pwPause" autofocus>Pause</button>
+      <button class="btn" id="pwCancel">Cancel</button>
     </div>
   </div>
 </dialog>
@@ -1693,8 +1819,8 @@ function sparkSvg(samples) {
   </svg>`;
 }
 
-function buildSegmentCells(d) {
-  const N = 240, p = pct(d);
+function buildSegmentCells(d, N = 240) {
+  const p = pct(d);
   if (d.status === "done") return Array.from({ length: N }, () => '<i class="d"></i>').join("");
   if (d.size > 0 && d.gaps && d.gaps.length) {
     const chunk = d.size / N;
@@ -1882,43 +2008,59 @@ const STATUS_TEXT = { downloading: "Receiving data...", queued: "Waiting in queu
 function renderProgress() {
   const d = items.find(x => x.id === pwId);
   if (!d) { if (pwId) closeProgress(); return; }
-  const p = pct(d), done = d.status === "done";
+  const p = pct(d), done = d.status === "done", t = typeOf(d);
   $("pwTitle").textContent = done ? `Download complete · ${nameOf(d)}` : `${p.toFixed(0)}% ${nameOf(d)}`;
+  $("pwName").textContent = nameOf(d); $("pwName").title = nameOf(d);
+  $("pwTile").innerHTML = ico(t.icon);
+  $("pwTile").style.color = t.color; $("pwTile").style.background = t.color + "22";
   $("pwUrl").textContent = d.url; $("pwUrl").title = d.url;
+  const badge = $("pwBadge");
+  badge.className = "pill " + (d.status === "paused" && d.scheduled && !d.done ? "scheduled" : d.status);
+  badge.textContent = d.status === "paused" && d.scheduled && !d.done ? "Scheduled"
+    : ({ downloading: "Downloading", paused: "Paused", queued: "Queued", done: "Complete", error: "Error" }[d.status] || d.status);
+  $("pwPct").textContent = d.size || done ? Math.round(p) + "%" : (d.status === "downloading" ? "…" : "0%");
+
   $("pwStatus").textContent = d.error ? `Error: ${d.error}` : d.phase || STATUS_TEXT[d.status] || d.status;
   $("pwStatus").style.color = d.error ? "var(--err)" : "";
   $("pwSize").textContent = d.size ? size(d.size) : "Unknown";
-  $("pwGot").textContent = `${size(d.done)}${d.size ? ` ( ${p.toFixed(2)} % )` : ""}`;
-  $("pwRate").textContent = (d.status === "downloading" ? `${size(d.speed)}/sec` : "") + (d.limit ? `  (limited to ${size(d.limit)}/sec)` : "");
-  $("pwLimNow").textContent = d.status === "downloading" ? `${size(d.speed)}/sec` : "-";
-  $("pwLeft").textContent = left(d) || (done ? "Done" : "");
-  $("pwResume").textContent = d.resumable == null ? "" : d.resumable ? "Yes" : "No (restarts from zero)";
-  $("pwSumNote").textContent = d.verified === true ? "Matches: the file is intact." : d.verified === false ? "DOES NOT MATCH" : d.checksum ? "Will be checked when done." : "";
-  const noSum = d.kind === "torrent"; // BitTorrent checks every piece itself
+  $("pwGot").textContent = d.size ? `${size(d.done)} / ${size(d.size)}` : size(d.done);
+  $("pwRate").textContent = (d.status === "downloading" && d.speed > 0 ? `${size(d.speed)}/s` : "0 B/s") + (d.limit ? ` (cap ${size(d.limit)}/s)` : "");
+  $("pwLimNow").textContent = d.status === "downloading" ? `${size(d.speed)}/s` : "-";
+  $("pwLeft").textContent = left(d) || (done ? "Finished" : "—");
+  const workers = d.workers || [];
+  $("pwConnCnt").textContent = `${d.active || workers.length || 0} active`;
+  $("pwResume").textContent = d.resumable == null ? "Checking..." : d.resumable ? "Yes" : "No (restarts from zero)";
+  $("pwSumNote").textContent = d.verified === true ? "Matches: file intact." : d.verified === false ? "DOES NOT MATCH" : d.checksum ? "Will check when done." : "";
+  const noSum = d.kind === "torrent";
   $("pwSum").closest("dd").hidden = $("pwSum").closest("dd").previousElementSibling.hidden = noSum;
   $("pwSumNote").style.color = d.verified === true ? "var(--ok)" : d.verified === false ? "var(--err)" : "var(--muted)";
-  $("pwFill").firstElementChild.style.width = p + "%";
-  $("pwFill").classList.toggle("paused", d.status === "paused" || d.status === "error");
 
-  // buttons follow the state, like IDM: Pause/Resume while unfinished, Open folder when complete
-  $("pwPause").textContent = done ? "Open folder" : ACTIVE.has(d.status) ? "Pause" : "Start";
+  const fill = $("pwFill");
+  fill.firstElementChild.style.width = p + "%";
+  fill.classList.toggle("paused", d.status === "paused");
+  fill.classList.toggle("error", d.status === "error");
+  fill.classList.toggle("done", done);
+
+  const hist = speedHist.get(d.id) || [];
+  const peak = Math.max(0, ...hist, d.speed || 0);
+  $("pwPeak").textContent = peak > 0 ? `Peak ${size(peak)}/s` : "Idle";
+  $("pwSpark").innerHTML = sparkSvg(hist).replace(/id="inspSpg"/g, 'id="pwSpg"').replace(/url\(#inspSpg\)/g, 'url(#pwSpg)');
+
+  $("pwPause").textContent = done ? "Open folder" : ACTIVE.has(d.status) ? "Pause" : "Resume";
   renderFiles(d);
   $("pwPause").disabled = done && !d.dest;
   $("pwCancel").textContent = ACTIVE.has(d.status) ? "Cancel" : "Close";
 
-  // filled = downloaded; empty stripes = byte ranges still missing, one stripe per connection
-  const gaps = d.size && d.gaps.length ? d.gaps.map(([a, b]) =>
-    `<div class="gap" style="left:${a * 100 / d.size}%;width:${(b - a + 1) * 100 / d.size}%"></div><div class="edge" style="left:${a * 100 / d.size}%"></div>`).join("") : "";
-  $("pwConnBar").innerHTML = `<i style="width:${d.gaps.length && d.size ? 100 : p}%;background:${color(d)}"></i>${gaps}`;
+  $("pwMapCap").textContent = `Segment map · ${d.active || workers.length || 0} connection${(d.active || workers.length) === 1 ? "" : "s"}`;
+  $("pwConnBar").innerHTML = buildSegmentCells(d, 180);
   const hostOf = u => { try { return new URL(u).hostname; } catch { return u; } };
   $("pwLinks").textContent = [
-    Object.keys(d.links).length ? "Per internet connection: " + Object.entries(d.links).map(([ip, b]) => `${ip} ${size(b)}`).join(" · ") : "",
-    Object.keys(d.sources || {}).length ? "Per mirror: " + Object.entries(d.sources).map(([u, b]) => `${hostOf(u)} ${size(b)}`).join(" · ") : "",
-  ].filter(Boolean).join("   |   ");
-  const workers = d.workers || []; // engines older than this page don't send them
+    Object.keys(d.links || {}).length ? Object.entries(d.links).map(([ip, b]) => `${ip} (${size(b)})`).join(" · ") : "",
+    Object.keys(d.sources || {}).length ? Object.entries(d.sources).map(([u, b]) => `${hostOf(u)} (${size(b)})`).join(" · ") : "",
+  ].filter(Boolean).join("  |  ");
   $("pwRows").innerHTML = workers.length
-    ? workers.map(w => `<div class="pwrow"><span>${w.n}</span><span>${size(w.got)}</span><span title="${esc(w.info)}">${esc(w.info)}${w.via ? ` <span class="muted">via ${esc(w.via)}</span>` : ""}</span></div>`).join("")
-    : `<div class="pwrow"><span></span><span></span><span class="muted">${done ? "Finished" : "No connections yet"}</span></div>`;
+    ? workers.map(w => `<div class="pwrow"><span>#${w.n}</span><span>${size(w.got)}</span><span title="${esc(w.info)}">${esc(w.info)}${w.via ? ` <span class="muted">· ${esc(w.via)}</span>` : ""}</span></div>`).join("")
+    : `<div class="pwrow"><span></span><span></span><span class="muted">${done ? "All segments completed and merged." : "Waiting for connections..."}</span></div>`;
 }
 
 // ---- Speed Limiter / Options on completion tabs ----
@@ -1999,6 +2141,17 @@ if (SOLO) document.documentElement.classList.add("solo");
 const DIALOG = new URLSearchParams(location.search).get("dialog");
 const splitPath = p => { const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/")); return [p.slice(0, i), p.slice(i + 1)]; };
 let dfi = null; // the dialog's data from FastDL
+function updateDfiHero(filename) {
+  const name = filename || "Download";
+  const t = typeOf({ name, url: dfi?.url || "", kind: dfi?.kind || "download" });
+  $("dfiFileName").textContent = name;
+  $("dfiFileName").title = name;
+  $("dfiTile").innerHTML = ico(t.icon);
+  $("dfiTile").style.color = t.color;
+  $("dfiTile").style.background = t.color + "22";
+  $("dfiExt").style.color = t.color;
+  $("dfiExt").style.background = t.color + "22";
+}
 async function initDialog() {
   document.documentElement.classList.add("dmode");
   const r = await fetch(`/api/dialog/${DIALOG}`);
@@ -2010,7 +2163,8 @@ async function initDialog() {
   $("dfiSave").value = `${dfi.folders[dfi.category]}\\${dfi.filename}`;
   $("dfiRecent").innerHTML = dfi.recent.map(f => `<option value="${esc(f + "\\" + dfi.filename)}">`).join("");
   $("dfiExt").textContent = String(dfi.ext || "file").split(".").pop().toUpperCase().slice(0, 4);
-  $("dfiSize").textContent = dfi.size ? (dfi.size_approx ? "≈ " : "") + size(dfi.size) : "Size unknown";
+  $("dfiSize").textContent = dfi.size ? (dfi.size_approx ? "≈ " : "") + size(dfi.size) : "Unknown";
+  updateDfiHero(dfi.filename);
   showCat();
   $("dfiStart").focus();
 }
@@ -2023,6 +2177,7 @@ function showCat() { // the "Remember this path" box shows the category's saved 
   $("dfiRemember").checked = false;
 }
 if (DIALOG) {
+  $("dfiSave").addEventListener("input", () => updateDfiHero(splitPath($("dfiSave").value.trim())[1]));
   $("dfiCat").onchange = () => { $("dfiSave").value = `${dfi.folders[$("dfiCat").value]}\\${splitPath($("dfiSave").value)[1]}`; showCat(); };
   $("dfiBrowse").onclick = async () => {
     const [dir, name] = splitPath($("dfiSave").value);
@@ -2089,7 +2244,7 @@ $("pwCancel").onclick = () => {
 $("pwMoreBtn").onclick = () => {
   const open = $("pwMore").style.display === "none";
   $("pwMore").style.display = open ? "flex" : "none";
-  $("pwMoreBtn").innerHTML = open ? "&lt;&lt; Hide details" : "Show details &gt;&gt;";
+  $("pwMoreBtn").textContent = open ? "▾ Hide details" : "▸ Show details";
   $("pwMoreBtn").setAttribute("aria-expanded", open);
 };
 $("pw").addEventListener("cancel", e => { e.preventDefault(); closeProgress(); }); // Esc
