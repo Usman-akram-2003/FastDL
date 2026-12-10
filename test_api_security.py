@@ -102,6 +102,16 @@ class ApiSecurityTests(unittest.TestCase):
         self.assertEqual(self.status("POST", "/api/settings", {"X-FastDL": fastdl.TOKEN}, body), 200)
         self.assertEqual(fastdl.options()["update_url"], before)
 
+    def test_theme_setting_persists_valid_values_only(self):
+        before = fastdl.options()["theme"]
+        try:
+            for val, expected in (("light", "light"), ("system", "system"), ("dark", "dark"), ("neon-purple", "dark")):
+                body = json.dumps({"theme": val}).encode()
+                self.assertEqual(self.status("POST", "/api/settings", {"X-FastDL": fastdl.TOKEN}, body), 200)
+                self.assertEqual(fastdl.options()["theme"], expected)
+        finally:
+            fastdl.settings(theme=before)
+
     @unittest.skipUnless(os.name == "nt", "the native launcher is PowerShell")
     def test_native_launcher_replies_with_the_key(self):
         # a listener on FastDL's port makes the script skip starting FastDL; stdout must be exactly one native message

@@ -171,6 +171,8 @@ class API(BaseHTTPRequestHandler):
             new["skip_types"] = " ".join(re.findall(r"[a-z0-9]{1,8}", str(body.get("skip_types", o["skip_types"])).lower()))
             for k in ("multilink", "ask_browser", "close_done", "dns_fallback", "scan_done"):
                 new[k] = bool(body.get(k, o[k]))
+            theme = str(body.get("theme", o.get("theme", "dark")) or "dark").strip().lower()
+            new["theme"] = theme if theme in ("dark", "light", "system") else "dark"
             F.settings(**new)
             # no update_url here: the update address is only changed by hand in settings.json, because whoever
             # sets it chooses the installer FastDL downloads and runs (its hash comes from the same file)

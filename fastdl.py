@@ -2444,7 +2444,7 @@ M = Manager()
 OPTIONS_DEFAULT = {"conns": 8, "max_active": 3, "folder": "", "global_limit": 0, "multilink": True,
                    "ask_browser": True, "skip_smaller_mb": 0, "skip_types": "jpg jpeg png gif webp svg ico bmp",
                    "close_done": True, "dns_fallback": True, "proxy": "", "cookies_browser": "", "cookies_file": "",
-                   "scan_done": False}
+                   "scan_done": False, "theme": "dark"}
 
 
 def options():
