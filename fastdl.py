@@ -1218,10 +1218,10 @@ class Download:
             cur_med = sorted(v for v, _ in speeds)[len(speeds) // 2]
             track["peak"] = max(track.get("peak", 0), cur_med)
         if self._left() < 4 * MIN_SPLIT:
-            # Tail stall rescue: in the last 4 MB, rescue any single connection crawling below 32 KB/s on an otherwise fast line
-            if speeds and track.get("peak", 0) >= 150_000:
+            # Tail stall rescue: in the last 4 MB, rescue only a genuinely stalled (< 8 KB/s) connection on a fast line (>= 500 KB/s)
+            if speeds and track.get("peak", 0) >= 500_000:
                 slowest_speed, slowest = min(speeds, key=lambda pair: pair[0])
-                if slowest_speed < 32_000 and slowest.get("restarts", 0) < 3:
+                if slowest_speed < 8_000 and slowest.get("restarts", 0) < 3:
                     slowest["restart"], slowest["restarts"] = True, slowest.get("restarts", 0) + 1
                     track["restarted"] = now
                     rows.pop(id(slowest), None)
