@@ -329,6 +329,122 @@
     flex: none;
   }
   .quick-batch:hover { background: var(--surface-3); color: var(--fg); }
+  .quick-target {
+    height: 30px;
+    max-width: 172px;
+    padding: 0 8px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--fg);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    outline: 0;
+    flex: none;
+  }
+  .quick-target:focus { border-color: var(--accent); }
+  .quick-target[hidden] { display: none; }
+  .dot-live { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; flex: none; }
+  .dot-off { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .55; display: inline-block; flex: none; }
+
+  .table-card[hidden], .inspector[hidden] { display: none !important; }
+  /* My Devices & Remote Control view */
+  .remote-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 11px; overflow: hidden; }
+  .remote-view[hidden] { display: none !important; }
+  .dev-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; }
+  .dev-head h1 { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; color: var(--fg); }
+  .sync-tag {
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px;
+    background: var(--ok-soft); color: var(--ok); display: inline-flex; align-items: center; gap: 5px;
+  }
+  .dev-notice { font-size: 12px; padding: 7px 11px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--line); flex: none; }
+  .dev-notice.err { background: var(--err-soft); color: var(--err); }
+  .dev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; flex: none; max-height: 120px; overflow-y: auto; }
+  .dev-card {
+    padding: 11px 13px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 var(--spec); display: flex; flex-direction: column; gap: 7px;
+    cursor: pointer; text-align: left; color: inherit; font: inherit; transition: border-color .14s;
+  }
+  .dev-card:hover { border-color: var(--accent); }
+  .dev-card.selected { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), var(--glass) 70%); }
+  .dc-top { display: flex; align-items: center; gap: 9px; }
+  .dc-ic {
+    width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; flex: none;
+    background: var(--surface-2); border: 1px solid var(--line); color: var(--fg2);
+  }
+  .dev-card.selected .dc-ic { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .dc-ic svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+  .dc-title { flex: 1; min-width: 0; }
+  .dc-name { font-size: 13px; font-weight: 700; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dc-meta { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge-on { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); flex: none; }
+  .badge-off { font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 99px; background: var(--surface-2); color: var(--muted); flex: none; }
+  .dc-stats {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px;
+    border-top: 1px solid var(--line2); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .dc-stats strong { color: var(--fg); font-weight: 600; }
+
+  .rpanel {
+    flex: 1; min-height: 0; border-radius: 10px; background: var(--glass); border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 var(--spec); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .rpanel-hd {
+    padding: 9px 13px; border-bottom: 1px solid var(--line); background: var(--surface-2);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none;
+  }
+  .rpanel-hd-l { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .rpanel-hd h2 { margin: 0; font-size: 13px; font-weight: 700; color: var(--fg); }
+  .rpanel-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rtbl-wrap { flex: 1; min-height: 0; overflow-y: auto; }
+  .rtbl-head, .rtbl-row {
+    display: grid;
+    grid-template-columns: minmax(200px, 2.1fr) 82px 156px 92px 84px 72px 168px;
+    gap: 10px; align-items: center; padding: 0 13px; font-variant-numeric: tabular-nums;
+  }
+  .rtbl-head {
+    height: 30px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+    color: var(--muted); border-bottom: 1px solid var(--line); flex: none;
+  }
+  .rtbl-row { height: 48px; border-bottom: 1px solid var(--line2); font-size: 12.5px; }
+  .rtbl-row:hover { background: var(--hover); }
+  .rfname { display: flex; flex-direction: column; min-width: 0; }
+  .rfname b { font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rfname small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rpbar { display: flex; align-items: center; gap: 7px; }
+  .rpbar-tr { flex: 1; height: 6px; border-radius: 99px; background: var(--track); overflow: hidden; }
+  .rpbar-tr i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent-2), #3898ff); }
+  .rpbar-tr.paused i { background: var(--warn); }
+  .rpbar-tr.done i { background: var(--ok); }
+  .rpbar-tr.error i { background: var(--err); }
+  .rpbar span { width: 34px; text-align: right; font-size: 11px; font-weight: 600; color: var(--fg2); }
+  .racts { display: flex; justify-content: flex-end; gap: 5px; }
+  .rbtn {
+    height: 25px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--surface); color: var(--fg2); font: inherit; font-size: 11.5px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .rbtn:hover { background: var(--surface-3); color: var(--fg); }
+  .rbtn.warn { background: var(--warn-soft); border-color: rgba(227, 155, 43, .32); color: var(--warn); }
+  .rbtn.ok { background: var(--ok-soft); border-color: rgba(63, 185, 80, .32); color: var(--ok); }
+  .rbtn.err { background: var(--err-soft); border-color: rgba(248, 81, 73, .30); color: var(--err); }
+  .rbtn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .rbtn:disabled { opacity: .5; cursor: default; }
+
+  .cmd-strip {
+    padding: 8px 13px; border-radius: 9px; background: var(--glass); border: 1px solid var(--line);
+    display: flex; align-items: center; gap: 8px; font-size: 11.5px; flex: none; overflow-x: auto;
+  }
+  .cmd-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); flex: none; }
+  .cmd-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 7px;
+    background: var(--surface-2); border: 1px solid var(--line); white-space: nowrap; flex: none;
+  }
+  .cmd-chip b { color: var(--fg); max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+  .cmd-chip .ok { color: var(--ok); font-weight: 600; }
+  .cmd-chip .wait { color: var(--warn); font-weight: 600; }
+  .cmd-chip .err { color: var(--err); font-weight: 600; }
   .quick-go {
     height: 32px;
     padding: 0 13px;
@@ -1161,8 +1277,9 @@
           <svg viewBox="0 0 24 24" style="color:var(--muted)"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
           <input id="quickUrl" autocomplete="off" spellcheck="false" placeholder="Paste a file, video, or magnet link — or drop a .torrent anywhere..." aria-label="Quick download URL">
           <span class="chip-det" id="quickChip" hidden>FILE</span>
+          <select id="quickTarget" class="quick-target" title="Download destination" aria-label="Download destination" hidden></select>
           <button type="button" class="quick-batch" id="quickBatch" title="Add multiple links at once">Batch</button>
-          <button type="submit" class="quick-go" id="quickGo"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Download</button>
+          <button type="submit" class="quick-go" id="quickGo"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span id="quickGoLbl">Download</span></button>
         </form>
         <div class="kpi-strip">
           <div class="kpi glass">
@@ -1192,7 +1309,7 @@
         </div>
       </section>
 
-      <section class="table-card glass">
+      <section class="table-card glass" id="tableCard">
         <div class="filter-bar" id="filterTabs" role="tablist" aria-label="Status filter"></div>
         <div class="table" id="table">
           <div class="grid head" id="tblHead">
@@ -1202,6 +1319,8 @@
           <div id="rows" role="listbox" aria-label="Downloads"></div>
         </div>
       </section>
+
+      <section class="remote-view" id="remoteView" hidden aria-label="My Devices and Remote Control"></section>
 
       <section class="inspector glass" id="inspector" aria-label="Download details">
         <div class="insp-tabs">
@@ -1648,6 +1767,10 @@ const ICO_SVG = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   cloud: '<path d="M17.5 19H7a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17.2 9.5 3.5 3.5 0 0 1 17.5 19z"/>',
+  devices: '<rect x="2" y="4" width="13" height="10" rx="2"/><path d="M6 18h5M17 9h4a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  pc: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>',
 };
 const ico = n => `<svg viewBox="0 0 24 24">${ICO_SVG[n] || ICO_SVG.file}</svg>`;
 
@@ -1688,7 +1811,7 @@ function typeOf(d) {
   return { cat: "Other", color: "#64748b", icon: "file", ext: (ext || "FILE").toUpperCase().slice(0, 4) };
 }
 const ENGINE = { download: "FastDL", video: "yt-dlp", torrent: "aria2" };
-const LIB_CATS = [["All Downloads", "all"], ["Unfinished", "down"], ["Finished", "check"], ["Scheduled", "clock"], ["Cloud History", "cloud"]];
+const LIB_CATS = [["All Downloads", "all"], ["Unfinished", "down"], ["Finished", "check"], ["Scheduled", "clock"], ["Cloud History", "cloud"], ["My Devices", "devices"]];
 const TYPE_CATS = [["Video", "video"], ["Music", "music"], ["Documents", "file"], ["Compressed", "zip"], ["Programs", "app"], ["Torrents", "torrent"], ["Other", "folder"]];
 const FILTERS = [
   ["all", "All", () => true],
@@ -1702,6 +1825,7 @@ const ACTIVE = new Set(["downloading", "queued"]);
 
 let items = [], sel = null, cat = "All Downloads", statusFilter = "all", online = true, net = { enabled: true, links: [] };
 let power = { pending: null, note: "" }, sched = { enabled: false }, customCats = [], upd = {}, syncState = { enabled: true, history: [], count: 0, last_ok: 0, last_error: "" };
+let remoteState = { enabled: false, device_key: "", devices: [], commands: [], error: "" }, selectedRemoteDevice = "", remoteNotice = "", remoteNoticeErr = false, remoteLastFetch = 0;
 let appOpts = { max_active: 3, version: "", theme: themePref }, accountEmail = "";
 let quiet = 0; // > 0 while many downloads are being added at once (batch, grabber): no progress window for them
 let seen = new Set(), loaded = false; // ids already shown, so only new downloads pop a progress window
@@ -1840,9 +1964,15 @@ function renderRows(list) {
 }
 
 function renderCats() {
-  const catCount = c => c === "Cloud History" ? (syncState.history || []).length : items.filter(d => inCat(d, c)).length;
-  const libHtml = `<h2>Library</h2>` + LIB_CATS.map(([c, iconName]) =>
-    `<button type="button" class="cat" aria-current="${c === cat}" data-cat="${esc(c)}">${ico(iconName)}<span>${esc(c)}</span><span class="n">${catCount(c)}</span></button>`).join("");
+  const otherDevices = (remoteState.devices || []).filter(d => !d.is_self);
+  const onlineOthers = otherDevices.filter(d => d.online).length;
+  const catCount = c => c === "Cloud History" ? (syncState.history || []).length
+    : c === "My Devices" ? otherDevices.length
+    : items.filter(d => inCat(d, c)).length;
+  const libHtml = `<h2>Library</h2>` + LIB_CATS.map(([c, iconName]) => {
+    const dot = c === "My Devices" && onlineOthers > 0 ? `<span class="dot-live" title="${onlineOthers} online"></span>` : "";
+    return `<button type="button" class="cat" aria-current="${c === cat}" data-cat="${esc(c)}">${ico(iconName)}<span>${esc(c)}</span>${dot}<span class="n">${catCount(c)}</span></button>`;
+  }).join("");
   const typeHtml = `<h2>File Types</h2>` + [...TYPE_CATS, ...customCats.map(c => [c, "folder"])].map(([c, iconName]) =>
     `<button type="button" class="cat sub" aria-current="${c === cat}" data-cat="${esc(c)}">${ico(iconName)}<span>${esc(c)}</span><span class="n">${items.filter(d => inCat(d, c)).length}</span></button>`).join("");
   $("cats").innerHTML = libHtml + typeHtml;
@@ -2349,12 +2479,197 @@ function renderStatus() {
     : `<span><span class="dot off">●</span> FastDL is not running</span>`;
 }
 
+function relAgo(iso) {
+  if (!iso) return "never";
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  if (Number.isNaN(s)) return "";
+  if (s < 10) return "just now";
+  if (s < 60) return s + "s ago";
+  if (s < 3600) return Math.floor(s / 60) + "m ago";
+  if (s < 86400) return Math.floor(s / 3600) + "h ago";
+  return Math.floor(s / 86400) + "d ago";
+}
+
+function renderQuickTargets() {
+  const selEl = $("quickTarget");
+  if (!selEl) return;
+  const others = (remoteState.devices || []).filter(d => !d.is_self);
+  if (!others.length) {
+    selEl.hidden = true;
+    selEl.value = "";
+    if ($("quickGoLbl")) $("quickGoLbl").textContent = "Download";
+    return;
+  }
+  const prev = selEl.value;
+  selEl.hidden = false;
+  selEl.innerHTML = `<option value="">This PC</option>` + others.map(d =>
+    `<option value="${esc(d.device_key)}">${d.online ? "● " : "○ "}Send to ${esc(d.name)}</option>`
+  ).join("");
+  if (prev && others.some(d => d.device_key === prev)) selEl.value = prev;
+  else if (cat === "My Devices" && selectedRemoteDevice && others.some(d => d.device_key === selectedRemoteDevice)) selEl.value = selectedRemoteDevice;
+  else selEl.value = "";
+  if ($("quickGoLbl")) $("quickGoLbl").textContent = selEl.value ? "Send Link" : "Download";
+}
+
+async function sendRemoteAction(targetKey, action, extra = {}) {
+  remoteNotice = ""; remoteNoticeErr = false;
+  try {
+    const r = await post("/api/remote/send", { target_device_key: targetKey, action, ...extra });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      remoteNotice = j.error || "Could not send remote command.";
+      remoteNoticeErr = true;
+      renderRemoteView();
+      return false;
+    }
+    const dev = (remoteState.devices || []).find(d => d.device_key === targetKey);
+    const label = dev ? dev.name : "device";
+    const verb = { add: `Link queued for ${label}`, pause: `Pause sent to ${label}`, resume: `Resume sent to ${label}`, cancel: `Cancel sent to ${label}`, pause_all: `Pause All sent to ${label}` }[action] || "Sent";
+    remoteNotice = dev && dev.online ? `${verb} — applies within ~5s.` : `${verb} — will run when ${label} comes online.`;
+    remoteNoticeErr = false;
+    await refreshRemote(true);
+    return true;
+  } catch {
+    remoteNotice = "FastDL is not reachable.";
+    remoteNoticeErr = true;
+    renderRemoteView();
+    return false;
+  }
+}
+
+async function refreshRemote(force = false) {
+  if (DIALOG || SOLO) return;
+  const now = Date.now();
+  if (!force && now - remoteLastFetch < (cat === "My Devices" ? 2800 : 28000)) return;
+  remoteLastFetch = now;
+  try {
+    const r = await fetch("/api/remote/overview");
+    if (r.ok) {
+      remoteState = await r.json();
+      const devs = remoteState.devices || [];
+      if (!selectedRemoteDevice || !devs.some(d => d.device_key === selectedRemoteDevice)) {
+        const firstOther = devs.find(d => !d.is_self);
+        selectedRemoteDevice = (firstOther || devs[0] || {}).device_key || "";
+      }
+      renderQuickTargets();
+      renderCats();
+      if (cat === "My Devices") renderRemoteView();
+    }
+  } catch {}
+}
+
+function renderRemoteView() {
+  const root = $("remoteView");
+  if (!root) return;
+  const isRemote = cat === "My Devices";
+  if ($("tableCard")) $("tableCard").hidden = isRemote;
+  if ($("inspector")) $("inspector").hidden = isRemote;
+  root.hidden = !isRemote;
+  if (!isRemote) return;
+
+  const devs = remoteState.devices || [];
+  const chosen = devs.find(d => d.device_key === selectedRemoteDevice) || devs.find(d => !d.is_self) || devs[0] || null;
+  const chosenTransfers = chosen ? (chosen.transfers || []) : [];
+  const hasActiveRemote = chosen && !chosen.is_self && chosenTransfers.some(t => t.status === "downloading" || t.status === "queued" || t.status === "connecting");
+  const cmds = (remoteState.commands || []).slice(0, 6);
+
+  const cardsHtml = devs.length ? devs.map(d => {
+    const isSel = chosen && d.device_key === chosen.device_key;
+    const iconName = d.platform === "android" ? "phone" : "pc";
+    const meta = `${d.platform === "android" ? "Android" : "Windows"}${d.app_version ? " · v" + d.app_version : ""}${d.country ? " · " + d.country : ""}`;
+    const spd = d.online && d.total_speed > 0 ? size(d.total_speed) + "/s" : "—";
+    const mid = d.online
+      ? (d.active_count > 0 ? `Active: <strong>${d.active_count} downloading</strong>` : `Status: <strong>Idle</strong>`)
+      : (d.pending_count > 0 ? `Queued: <strong>${d.pending_count} waiting</strong>` : `Status: <strong>Asleep</strong>`);
+    const right = d.online ? `Synced <strong>${esc(relAgo(d.snapshot_at))}</strong>` : `Seen <strong>${esc(relAgo(d.last_seen))}</strong>`;
+    return `<button type="button" class="dev-card${isSel ? " selected" : ""}" data-dev-key="${esc(d.device_key)}">
+      <div class="dc-top">
+        <div class="dc-ic">${ico(iconName)}</div>
+        <div class="dc-title">
+          <div class="dc-name">${esc(d.name)}${d.is_self ? ' <span style="font-size:10.5px;color:var(--accent);font-weight:600">(This PC)</span>' : ""}</div>
+          <div class="dc-meta">${esc(meta)}</div>
+        </div>
+        <span class="${d.online ? "badge-on" : "badge-off"}">${d.online ? "Online" : "Offline"}</span>
+      </div>
+      <div class="dc-stats"><span>Speed: <strong>${esc(spd)}</strong></span><span>${mid}</span><span>${right}</span></div>
+    </button>`;
+  }).join("") : `<div class="empty" style="padding:18px;grid-column:1/-1">Sign in with the same Google account on your Android phone or another PC to control it from here.</div>`;
+
+  const rowsHtml = !chosen
+    ? `<div class="empty">No devices found yet.</div>`
+    : !chosenTransfers.length
+      ? `<div class="empty">${chosen.online ? `No active downloads on <b>${esc(chosen.name)}</b> right now. Paste a link in the bar above and select <b>Send to ${esc(chosen.name)}</b> to start one remotely.` : `<b>${esc(chosen.name)}</b> is offline. You can still send links to it — they'll start automatically when FastDL opens there.`}</div>`
+      : chosenTransfers.map(t => {
+          const p = t.size ? Math.min(100, (t.done || 0) * 100 / t.size) : (t.status === "done" ? 100 : 0);
+          const pctStr = t.size || t.status === "done" ? Math.round(p) + "%" : (t.status === "downloading" ? "…" : "0%");
+          const isAct = t.status === "downloading" || t.status === "queued" || t.status === "connecting" || t.status === "merging";
+          const pillCls = t.status === "done" ? "done" : t.status === "paused" ? "paused" : t.status === "error" ? "error" : (t.status === "queued" ? "queued" : "downloading");
+          const pillLbl = { downloading: "Downloading", connecting: "Connecting", merging: "Merging", paused: "Paused", queued: "Queued", done: "Finished", error: "Failed" }[t.status] || t.status;
+          const acts = chosen.is_self
+            ? (isAct ? `<button type="button" class="rbtn warn" data-local-act="pause" data-dl-id="${esc(t.id)}">Pause</button>`
+               : t.status !== "done" ? `<button type="button" class="rbtn ok" data-local-act="resume" data-dl-id="${esc(t.id)}">Resume</button>`
+               : `<span class="muted" style="font-size:11px">On this PC</span>`)
+            : (t.status === "done"
+                ? (t.url ? `<button type="button" class="rbtn" data-remote-get="${esc(t.url)}">Download here</button>` : `<span class="muted" style="font-size:11px">Done</span>`)
+                : `${isAct
+                    ? `<button type="button" class="rbtn warn" data-rcmd="pause" data-dev="${esc(chosen.device_key)}" data-dl="${esc(t.id)}">Pause</button>`
+                    : `<button type="button" class="rbtn ok" data-rcmd="resume" data-dev="${esc(chosen.device_key)}" data-dl="${esc(t.id)}">Resume</button>`}
+                   <button type="button" class="rbtn err" data-rcmd="cancel" data-dev="${esc(chosen.device_key)}" data-dl="${esc(t.id)}">Cancel</button>`);
+          return `<div class="rtbl-row">
+            <div class="rfname"><b title="${esc(t.name)}">${esc(t.name)}</b><small title="${esc(t.url || "")}">${esc(t.url ? host(t.url) : t.kind || "download")}${t.conns ? " · " + t.conns + " conns" : ""}</small></div>
+            <div class="r">${t.size ? size(t.size) : "—"}</div>
+            <div class="rpbar"><div class="rpbar-tr ${esc(pillCls)}"><i style="width:${p.toFixed(1)}%"></i></div><span>${pctStr}</span></div>
+            <div><span class="pill ${esc(pillCls)}">${esc(pillLbl)}</span></div>
+            <div class="r">${t.speed > 0 ? "<b>" + size(t.speed) + "/s</b>" : "—"}</div>
+            <div>${t.eta ? esc(dur(t.eta)) : (t.status === "done" ? "Done" : "—")}</div>
+            <div class="racts">${acts}</div>
+          </div>`;
+        }).join("");
+
+  const cmdsHtml = cmds.length ? cmds.map(c => {
+    const label = c.action === "add" ? (c.url ? host(c.url) : "Link") : c.action.replace("_", " ");
+    const stCls = c.status === "done" ? "ok" : c.status === "failed" ? "err" : "wait";
+    const stTxt = c.status === "done" ? `Done ${relAgo(c.updated_at)}`
+      : c.status === "accepted" ? "Running..."
+      : c.status === "failed" ? (c.error || "Failed")
+      : "Queued (starts when online)";
+    return `<div class="cmd-chip" title="${esc(c.url || c.action)}"><b>${esc(label)}</b> → ${esc(c.target_device_name || "Device")} · <span class="${stCls}">${esc(stTxt)}</span></div>`;
+  }).join("") : `<span class="muted">No remote actions sent recently.</span>`;
+
+  root.innerHTML = `
+    <div class="dev-head">
+      <h1>My Devices &amp; Remote Control <span class="sync-tag"><span class="dot-live"></span> Live · updates every 3s</span></h1>
+      <div style="display:flex;gap:7px">
+        <button type="button" class="rbtn" id="bRemoteRefresh">Refresh now</button>
+      </div>
+    </div>
+    ${remoteState.error ? `<div class="dev-notice err">${esc(remoteState.error)}</div>` : ""}
+    ${remoteNotice ? `<div class="dev-notice${remoteNoticeErr ? " err" : ""}">${esc(remoteNotice)}</div>` : ""}
+    <div class="dev-grid">${cardsHtml}</div>
+    <div class="rpanel">
+      <div class="rpanel-hd">
+        <div class="rpanel-hd-l">
+          <span class="${chosen && chosen.online ? "dot-live" : "dot-off"}"></span>
+          <h2>${chosen ? `Live Transfers on ${esc(chosen.name)}` : "Live Transfers"}</h2>
+          <span class="rpanel-sub">${chosen ? `${chosenTransfers.length} item${chosenTransfers.length === 1 ? "" : "s"}${chosen.total_speed > 0 ? " · " + size(chosen.total_speed) + "/s total" : ""} · Remote actions apply within ~5s` : ""}</span>
+        </div>
+        ${hasActiveRemote ? `<button type="button" class="rbtn warn" data-rcmd="pause_all" data-dev="${esc(chosen.device_key)}">Pause All on ${esc(chosen.name)}</button>` : ""}
+      </div>
+      <div class="rtbl-head">
+        <div>File name</div><div class="r">Size</div><div>Progress</div><div>Status</div><div class="r">Speed</div><div>ETA</div><div class="r">Remote Control</div>
+      </div>
+      <div class="rtbl-wrap">${rowsHtml}</div>
+    </div>
+    <div class="cmd-strip"><span class="cmd-label">Recent Sent Queue</span>${cmdsHtml}</div>
+  `;
+}
+
 function render() {
   const list = visible().sort((a, b) => b.added - a.added);
   if (sel && !items.some(d => d.id === sel)) sel = null;
   const d = items.find(x => x.id === sel);
   const focused = document.activeElement?.closest?.(".row");
-  renderFilters(); renderKPIs(); renderRows(list); renderCats(); renderInspector(); renderProgress(); renderToolbar(d); renderStatus();
+  renderFilters(); renderKPIs(); renderRows(list); renderCats(); renderQuickTargets(); renderRemoteView(); renderInspector(); renderProgress(); renderToolbar(d); renderStatus();
   if (focused) document.querySelector(`.row[data-id="${sel}"]`)?.focus();
 }
 
@@ -2424,7 +2739,47 @@ $("rows").addEventListener("keydown", e => {
   if (e.key === "Delete" && sel) $("bDelete").click();
   if (e.key === "Enter" && sel) openProgress(sel);
 });
-$("cats").addEventListener("click", e => { const b = e.target.closest(".cat"); if (b) { cat = b.dataset.cat; render(); } });
+$("cats").addEventListener("click", e => {
+  const b = e.target.closest(".cat");
+  if (!b) return;
+  cat = b.dataset.cat;
+  if (cat === "My Devices") refreshRemote(true);
+  render();
+});
+$("remoteView").addEventListener("click", async e => {
+  if (e.target.closest("#bRemoteRefresh")) { refreshRemote(true); return; }
+  const devBtn = e.target.closest("[data-dev-key]");
+  if (devBtn) {
+    selectedRemoteDevice = devBtn.dataset.devKey;
+    const selEl = $("quickTarget");
+    const chosen = (remoteState.devices || []).find(d => d.device_key === selectedRemoteDevice);
+    if (selEl && chosen && !chosen.is_self) { selEl.value = chosen.device_key; if ($("quickGoLbl")) $("quickGoLbl").textContent = "Send Link"; }
+    renderRemoteView();
+    return;
+  }
+  const cmdBtn = e.target.closest("[data-rcmd]");
+  if (cmdBtn) {
+    cmdBtn.disabled = true;
+    await sendRemoteAction(cmdBtn.dataset.dev, cmdBtn.dataset.rcmd, cmdBtn.dataset.dl ? { download_id: cmdBtn.dataset.dl } : {});
+    return;
+  }
+  const locBtn = e.target.closest("[data-local-act]");
+  if (locBtn) {
+    locBtn.disabled = true;
+    await act(locBtn.dataset.dlId, locBtn.dataset.localAct);
+    await post("/api/remote/heartbeat");
+    refresh(); refreshRemote(true);
+    return;
+  }
+  const getBtn = e.target.closest("[data-remote-get]");
+  if (getBtn) {
+    const u = getBtn.dataset.remoteGet;
+    if (u) run(async () => {
+      const r = await post("/api/downloads", { url: u });
+      if (r.ok) { const body = await r.json(); sel = body.id; cat = "All Downloads"; statusFilter = "all"; }
+    });
+  }
+});
 $("filterTabs").addEventListener("click", e => { const b = e.target.closest(".ftab"); if (b) { statusFilter = b.dataset.f; render(); } });
 $("sideSched").onclick = () => openSched();
 $("q").addEventListener("input", render);
@@ -2455,6 +2810,9 @@ try {
 } catch {}
 
 // Quick paste / drop bar
+$("quickTarget").addEventListener("change", () => {
+  if ($("quickGoLbl")) $("quickGoLbl").textContent = $("quickTarget").value ? "Send Link" : "Download";
+});
 $("quickBatch").onclick = () => openMulti($("quickUrl").value.trim());
 $("quickUrl").addEventListener("input", () => {
   const r = detect($("quickUrl").value.trim());
@@ -2464,14 +2822,23 @@ $("quickUrl").addEventListener("input", () => {
 });
 $("quickUrl").addEventListener("paste", e => {
   const t = (e.clipboardData?.getData("text") || "").trim();
-  if (t.split(/\s+/).filter(l => /^(https?:\/\/|magnet:)/i.test(l)).length > 1) {
+  if (!$("quickTarget").value && t.split(/\s+/).filter(l => /^(https?:\/\/|magnet:)/i.test(l)).length > 1) {
     e.preventDefault(); openMulti(t);
   }
 });
 $("quickForm").addEventListener("submit", async e => {
   e.preventDefault();
   const u = $("quickUrl").value.trim();
+  const targetKey = $("quickTarget").value;
   if (!u) { openAdd(); return; }
+  if (targetKey) {
+    $("quickGo").disabled = true;
+    try {
+      const ok = await sendRemoteAction(targetKey, "add", { url: u });
+      if (ok) { $("quickUrl").value = ""; $("quickChip").hidden = true; cat = "My Devices"; render(); }
+    } finally { $("quickGo").disabled = false; }
+    return;
+  }
   if (u.split(/\s+/).filter(l => /^(https?:\/\/|magnet:)/i.test(l)).length > 1) {
     $("quickUrl").value = ""; $("quickChip").hidden = true; openMulti(u); return;
   }
@@ -2928,9 +3295,10 @@ if (!DIALOG) { // the Download File Info window doesn't need the live list
     history.replaceState(null, "", location.pathname);
   }
   refresh();
+  refreshRemote(true);
   // hidden in the tray or minimized: stop asking every second (no CPU in the background); catch up on return
-  setInterval(() => { if (!document.hidden) refresh(); }, 1000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  setInterval(() => { if (!document.hidden) { refresh(); refreshRemote(false); } }, 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { refresh(); refreshRemote(false); } });
 }
 </script>
 </body>

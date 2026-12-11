@@ -16,6 +16,10 @@ const ALLOWED = new Set([
   "/rest/v1/rpc/sync_pull",
   "/rest/v1/rpc/sync_push",
   "/rest/v1/rpc/sync_clear_history",
+  "/rest/v1/rpc/remote_heartbeat",
+  "/rest/v1/rpc/remote_overview",
+  "/rest/v1/rpc/remote_send_command",
+  "/rest/v1/rpc/remote_ack_command",
 ]);
 
 export default {

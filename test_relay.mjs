@@ -16,11 +16,19 @@ assert.equal(sent[0].init.headers.get("authorization"), "Bearer t");
 assert.equal(sent[0].init.headers.get("cookie"), null, "only the headers Supabase needs");
 r = await call("/auth/v1/token?grant_type=id_token");
 assert.equal(sent[1].url, "https://viuochfrzqodtrvgmtij.supabase.co/auth/v1/token?grant_type=id_token");
-for (const path of ["/rest/v1/rpc/sync_pull", "/rest/v1/rpc/sync_push", "/rest/v1/rpc/sync_clear_history"]) {
+for (const path of [
+  "/rest/v1/rpc/sync_pull",
+  "/rest/v1/rpc/sync_push",
+  "/rest/v1/rpc/sync_clear_history",
+  "/rest/v1/rpc/remote_heartbeat",
+  "/rest/v1/rpc/remote_overview",
+  "/rest/v1/rpc/remote_send_command",
+  "/rest/v1/rpc/remote_ack_command",
+]) {
   assert.equal((await call(path, "POST", { apikey: "k", authorization: "Bearer t" })).status, 200, `${path} must pass`);
 }
-for (const [path, method] of [["/rest/v1/profiles", "POST"], ["/rest/v1/user_settings", "POST"], ["/rest/v1/download_history", "POST"], ["/rest/v1/rpc/admin_set_status", "POST"], ["/auth/v1/token", "GET"], ["/auth/v1/admin/users", "POST"]]) {
+for (const [path, method] of [["/rest/v1/profiles", "POST"], ["/rest/v1/user_settings", "POST"], ["/rest/v1/download_history", "POST"], ["/rest/v1/device_transfers", "POST"], ["/rest/v1/remote_commands", "POST"], ["/rest/v1/rpc/admin_set_status", "POST"], ["/auth/v1/token", "GET"], ["/auth/v1/admin/users", "POST"]]) {
   assert.equal((await call(path, method)).status, 404, `${method} ${path} must not pass`);
 }
-assert.equal(sent.length, 5);
-console.log("relay: 11 scenarios passed");
+assert.equal(sent.length, 9);
+console.log("relay: 17 scenarios passed");

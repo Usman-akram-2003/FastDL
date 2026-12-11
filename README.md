@@ -9,6 +9,9 @@
 ## What it does
 
 - **Fast downloads**: up to 32 connections per file; a connection that finishes takes over half of the largest part still left, so no connection sits idle. Pause and resume any time, even after a restart.
+- **Modern Dark & Light workbench**: carbon-slate Dark default, daylight Light mode, or System auto-theme, with a quick paste/drop bar, live speed ring, collapsible bottom inspector, 240-cell live segment map, per-connection worker bars, 60-second speed sparkline, and matching Download File Info & Progress windows.
+- **Cross-device Remote Control & Queue (`My Devices`)**: send any file, video, or magnet link from Windows to your Android phone — or from Android to your Windows PC (automatically picked up while FastDL runs in the tray, or queued until the target device comes online). Monitor live transfers across your signed-in devices and remotely **Pause**, **Resume**, **Pause All**, or **Cancel**.
+- **Cloud Sync (`Cloud History`)**: syncs portable settings (theme, connections, active slots, speed limits, schedule) and your latest 500 downloads across your Windows PCs and Android phones signed in with the same Google account. Local disk paths, cookies, passwords, and proxy credentials are never uploaded.
 - **Videos** from YouTube, Bilibili, Dailymotion, OK.ru and about 1,800 other sites: pick the quality, audio only or subtitles, or *Download all*.
 - **Sign-in walls**: if a site asks you to sign in to prove you're not a robot, Options → *Use my browser's login* (Firefox works best) lets FastDL use your own account. DRM-protected video is reported as such, not bypassed.
 - **Torrents**: magnet links and `.torrent` files; choose which files you want before anything downloads.
@@ -51,7 +54,7 @@ Download `FastDL-Firefox.zip` from [Releases](https://github.com/Usman-akram-200
 
 ## Good to know
 
-- FastDL runs on your PC: its window and the browser extension talk to it at `127.0.0.1`. From 1.15 you sign in once with Google; FastDL then checks in daily with your account and this PC's name, type, app version and country, never what you download (see the [privacy policy](https://usman-akram-2003.github.io/FastDL/privacy.html)). Every request needs a secret key kept in your own profile folder (`%USERPROFILE%\.fastdl\api-token`), so other websites and other Windows users on the PC can't control it. After updating FastDL, reload the browser extension (the app and extension versions must match).
+- FastDL runs on your PC: its window and the browser extension talk to it at `127.0.0.1`. From 1.15 you sign in once with Google; FastDL checks in with your account and device info, and optionally syncs portable settings, Cloud History, and live My Devices remote control strictly locked to your own account via Row Level Security (`user_id = auth.uid()`). Passwords, browser cookies, proxy credentials, and local filesystem paths are never uploaded (see the [privacy policy](https://usman-akram-2003.github.io/FastDL/privacy.html)). Every local API request needs a secret key kept in your own profile folder (`%USERPROFILE%\.fastdl\api-token`), so other websites and other Windows users on the PC can't control it. After updating FastDL, reload the browser extension (the app and extension versions must match).
 - It can't download DRM-protected streams (Netflix, Prime Video, Spotify, paid courses) and isn't meant to.
 - Only download what you have the right to.
 
@@ -95,12 +98,17 @@ The MIT license covers the code, not the FastDL name or logo. You are welcome to
 
 | File | What it is |
 |---|---|
-| `fastdl.py` | the engine, the local server, the windows and the tray |
-| `ui.html` | the interface (list, progress windows, dialogs) |
+| `fastdl.py` | the engine, windows, tray, and lifecycle |
+| `fastdl_api.py` | the localhost HTTP API used by `ui.html` and the browser extension |
+| `fastdl_account.py` | Google sign-in (PKCE) & authenticated Supabase RPC client |
+| `fastdl_sync.py` | cross-device Cloud Sync for portable settings and download history |
+| `fastdl_remote.py` | cross-device Remote Control heartbeat, live transfer snapshots, and command queue |
+| `ui.html` | the interface (dashboard, My Devices, Cloud History, progress windows, dialogs) |
+| `supabase/` | Postgres schemas & RPCs (`accounts.sql`, `sync.sql`, `remote.sql`) and Cloudflare Worker relay (`relay-worker.js`) |
 | `extension/` | the browser extension (Chrome, Edge, Brave) |
 | `firefox.py` | packs the same extension for Firefox |
-| `docs/` | the website (GitHub Pages) |
+| `docs/` | the website & admin dashboard (GitHub Pages) |
 | `manifests.py`, `bucket/`, `winget/` | winget and Scoop manifests, made from `dist/latest.json` after each release |
 | `build.py`, `installer.iss` | building the app and the installer |
 | `update_deps.py` | keeps yt-dlp, ffmpeg, aria2 and Deno up to date |
-| `test_fastdl.py` | the tests |
+| `test_*.py`, `test_relay.mjs` | Python & Node test suites (`python -m unittest discover` and `node test_relay.mjs`) |

@@ -3088,6 +3088,58 @@ SYNC = fastdl_sync.Sync(
     settings,
     lambda updates: (settings(**updates), apply_options()),
 )
+import fastdl_remote  # Cross-device Remote Control & Queue (Send to PC/Phone + live status & pause/resume/cancel)
+
+
+def _remote_add(url, _from_name):
+    kind = "torrent" if url.lower().startswith("magnet:") else None
+    d = M.add(url, DEFAULT_FOLDER, {}, kind, None, None, False, CONNS)
+    if not HIDDEN:
+        open_progress(d.id)
+    return d
+
+
+def _remote_pause(did):
+    d = M.get(did)
+    if not d:
+        return False
+    M.pause(d)
+    return True
+
+
+def _remote_resume(did):
+    d = M.get(did)
+    if not d:
+        return False
+    M.resume(d)
+    return True
+
+
+def _remote_cancel(did):
+    d = M.get(did)
+    if not d:
+        return False
+    M.remove(d, files=False)
+    close_progress(did)
+    return True
+
+
+def _remote_pause_all():
+    for d in list(M.all()):
+        if d.status in ("downloading", "queued"):
+            M.pause(d)
+
+
+REMOTE = fastdl_remote.Remote(
+    ACCOUNT,
+    lambda: [d.info() for d in M.all()],
+    _remote_add,
+    _remote_pause,
+    _remote_resume,
+    _remote_cancel,
+    _remote_pause_all,
+    notify,
+)
 import fastdl_api  # the localhost HTTP API; it reads this module's state as F.<name>
 fastdl_api.F = sys.modules[__name__]
 API, Server = fastdl_api.API, fastdl_api.Server
@@ -3166,6 +3218,7 @@ if __name__ == "__main__":
         threading.Thread(target=update_checker, daemon=True).start()
         threading.Thread(target=ACCOUNT.loop, daemon=True).start()  # sign-in check at start, then daily
         threading.Thread(target=SYNC.loop, daemon=True).start()  # cloud sync for settings + history
+        threading.Thread(target=REMOTE.loop, daemon=True).start()  # cross-device remote queue & live status
         threading.Thread(target=warm_video_engine, daemon=True).start()
         # Without the WebView2 runtime pywebview quietly falls back to Windows' ancient built-in engine, which can't
         # draw this UI at all (a blank, unstyled window). So: no window then; the UI opens in the browser instead,

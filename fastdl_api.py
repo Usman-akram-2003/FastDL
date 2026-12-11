@@ -101,6 +101,9 @@ class API(BaseHTTPRequestHandler):
             return self.send(200, [d.info() for d in F.M.all()])
         if self.path == "/api/sync":
             return self.send(200, F.SYNC.state() if getattr(F, "SYNC", None) else {"enabled": False, "history": []})
+        if self.path == "/api/remote/overview" or self.path == "/api/remote/overview?cached=1":
+            cached = self.path.endswith("?cached=1")
+            return self.send(200, F.REMOTE.overview(refresh=not cached) if getattr(F, "REMOTE", None) else {"enabled": False, "devices": [], "commands": []})
         self.send(404, {"error": "not found"})
 
     def account(self, p):
@@ -148,6 +151,19 @@ class API(BaseHTTPRequestHandler):
             return self.send(200, F.SYNC.sync_now())
         if p == ["api", "sync", "clear"]:
             return self.send(200, F.SYNC.clear_cloud_history())
+        if p == ["api", "remote", "send"]:
+            try:
+                res = F.REMOTE.send_command(
+                    body.get("target_device_key"),
+                    body.get("action"),
+                    body.get("url"),
+                    body.get("download_id"),
+                )
+                return self.send(200, res)
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+        if p == ["api", "remote", "heartbeat"]:
+            return self.send(200, F.REMOTE.heartbeat() or {"ok": False})
         if p == ["api", "links"]:
             F.MULTILINK = bool(body.get("enabled"))  # applies to downloads that start from now on
             F.settings(multilink=F.MULTILINK)  # kept after a restart (it used to turn back ON every time)
