@@ -132,6 +132,27 @@ class EngineTests(unittest.TestCase):
                 d._replace_slow(time.time() + step, time.time() - 100, track)
         self.assertFalse(any(w.get("restart") for w in d.workers))
 
+    def test_preallocate_part_sets_exact_size_quickly(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = os.path.join(folder, "sample.fdpart")
+            t0 = time.perf_counter()
+            fastdl._preallocate_part(p, 8 << 20)
+            elapsed = time.perf_counter() - t0
+            self.assertEqual(os.path.getsize(p), 8 << 20)
+            self.assertLess(elapsed, 1.0)
+
+    def test_tail_stall_rescues_slow_final_connection(self):
+        d = fastdl.Download(self.base + "/file", conns=4)
+        d.workers = [{"info": "Receiving data...", "got": 0}]
+        track = {"rows": {}, "peak": 500_000}
+        with patch.object(fastdl.Download, "SLOW_SCALE", 0.001), patch.object(fastdl.GLOBAL, "limit", 0):
+            d._left = lambda: fastdl.MIN_SPLIT  # < 4 * MIN_SPLIT (tail region)
+            t0 = time.time()
+            for step in range(6):
+                d.workers[0]["got"] += 100  # crawling at ~100 B/s
+                d._replace_slow(t0 + step, t0 - 100, track)
+        self.assertTrue(d.workers[0].get("restart"), "stalled tail worker on a fast line should be rescued")
+
 
 class DnsTests(unittest.TestCase):
     def setUp(self):

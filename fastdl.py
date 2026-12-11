@@ -143,6 +143,9 @@ MAX_ACTIVE = 3        # files downloading at the same time
 MIN_SPLIT = 1 << 20   # the first split never makes pieces below 1 MB
 TAIL_SPLIT = 1 << 18  # the last pieces may be split down to 256 KB: no one slow connection holds up the final percent
 CHUNK = 1 << 16       # 64 KB reads: finer progress and speed readings, still cheap
+READ_MAX = 1 << 20     # a fast connection reads up to this much at once (about 0.1 s of its data): far fewer Python-level reads
+FLUSH_BYTES = 1 << 20  # a connection hands its data to the file in batches of this size (one lock + one write, not one per 64 KB) ...
+FLUSH_SECS = 0.2       # ... or at least this often, so progress and the speed reading stay live on a slow line
 DEFAULT_FOLDER = os.path.join(os.path.expanduser("~"), "Downloads")
 UA = {"User-Agent": "Mozilla/5.0 FastDL"}
 
@@ -151,11 +154,42 @@ _real_create_connection = socket.create_connection
 
 def _tune_socket(s):
     try:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 18)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)  # 1 MB receive window for high-BDP fiber/5G links
         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     except OSError:
         pass
     return s
+
+
+def _preallocate_part(path, size):
+    """Allocate a .fdpart file of [size] bytes. On Windows NTFS, plain f.truncate(size) synchronously zero-fills the
+    file (~2 s per GB before the first byte arrives). Marking the file sparse + SetEndOfFile takes ~1 ms while still
+    verifying free disk space up front; non-NTFS drives and non-Windows platforms fall back to f.truncate(size)."""
+    if size > 0:
+        try:
+            if shutil.disk_usage(os.path.dirname(os.path.abspath(path)) or ".").free < size:
+                raise OSError(f"Not enough free disk space ({size // (1 << 20)} MB needed)")
+        except OSError as e:
+            if "disk space" in str(e):
+                raise
+    with open(path, "wb") as f:
+        if os.name == "nt" and size >= MIN_SPLIT:
+            try:
+                import ctypes, msvcrt
+                from ctypes import wintypes
+                k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                k32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                                ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+                k32.SetFilePointerEx.argtypes = [wintypes.HANDLE, ctypes.c_longlong, ctypes.POINTER(ctypes.c_longlong), wintypes.DWORD]
+                k32.SetEndOfFile.argtypes = [wintypes.HANDLE]
+                h = msvcrt.get_osfhandle(f.fileno())
+                flag, out_n = ctypes.c_ubyte(1), wintypes.DWORD(0)
+                if (k32.DeviceIoControl(h, 0x000900C4, ctypes.byref(flag), 1, None, 0, ctypes.byref(out_n), None)
+                        and k32.SetFilePointerEx(h, size, None, 0) and k32.SetEndOfFile(h)):
+                    return
+            except Exception:
+                pass
+        f.truncate(size)
 
 
 DNS_FALLBACK = True   # Options: ask a public DNS over HTTPS when Windows' DNS fails or is slow
@@ -689,12 +723,13 @@ class Download:
         if wait > 0:
             self.stop.wait(min(wait, 5))  # wakes on pause; ponytail: 5 s cap, a limit lowered mid-wait takes effect on the next chunk
 
-    def _read_size(self):
-        """Chunk to read next. Under a limit: small chunks, booked *before* reading, so 8 connections
-        don't burst 2 MB at the start (the limiter showed 900 KB/s at a 500 KB/s limit)."""
+    def _read_size(self, want=CHUNK):
+        """Chunk to read next ([want]: what this connection's own speed allows, see _worker). Under a limit: small
+        chunks, booked *before* reading, so 8 connections don't burst 2 MB at the start (the limiter showed 900 KB/s at a
+        500 KB/s limit)."""
         lim, glim = self.limiter.limit, GLOBAL.limit
         if not lim and not glim:
-            return CHUNK
+            return want
         L = min(lim, glim) if (lim and glim) else (lim or glim)
         n = max(8192, min(CHUNK, L // 4))
         self._limit(n)
@@ -899,13 +934,29 @@ class Download:
         opened = response or urllib.request.urlopen(urllib.request.Request(url, headers=self.headers), timeout=30)
         with opened as r, open(part, "wb") as f:
             row["info"] = "Receiving data..."
-            while chunk := r.read(self._read_size()):
-                if self.stop.is_set():
-                    row["info"] = "Paused"
-                    return
-                f.write(chunk)
-                self.done += len(chunk)
-                row["got"] = self.done
+            batch, flushed, want = bytearray(), time.monotonic(), CHUNK
+            try:
+                while not self.stop.is_set():
+                    chunk = r.read(self._read_size(want))
+                    if not chunk:
+                        break
+                    batch += chunk
+                    now = time.monotonic()
+                    if len(batch) >= FLUSH_BYTES or now - flushed >= FLUSH_SECS:
+                        rate = len(batch) / max(now - flushed, 0.001)
+                        want = max(CHUNK, min(READ_MAX, 1 << (int(rate * 0.1).bit_length() >> 0) >> 1))
+                        full, batch, flushed = batch, bytearray(), now
+                        f.write(full)
+                        self.done += len(full)
+                        row["got"] = self.done
+            finally:
+                if batch:
+                    f.write(batch)
+                    self.done += len(batch)
+                    row["got"] = self.done
+            if self.stop.is_set():
+                row["info"] = "Paused"
+                return
         row["info"] = "Finished"
         if self.size and self.done != self.size:
             raise IOError(f"incomplete: {self.done} of {self.size} bytes")
@@ -959,8 +1010,7 @@ class Download:
         if not self.segs:
             n = max(1, min(self.conns, size // MIN_SPLIT))
             self.segs = [[i * size // n, (i + 1) * size // n - 1] for i in range(n)]
-            with open(part, "wb") as f:
-                f.truncate(size)
+            _preallocate_part(part, size)
 
         owned = {}  # id(seg) -> the worker thread on it
         pool = links() if MULTILINK and self.multilink and not lan(url) else []  # url = the main link
@@ -986,8 +1036,9 @@ class Download:
                 del owned[k]
             now = time.time()
             self._climb(now, began)
-            # slow start: four at once (a browser opens six), then one more every 0.25 s
-            if allowed < self.conns and now - grown > 0.25:
+            # slow start: four at once (a browser opens six), then one more every 0.15 s (0.25 s if server pushed back)
+            step = 0.25 if self._throttled else 0.15
+            if allowed < self.conns and now - grown > step:
                 allowed, grown = allowed + 1, now
             allowed = min(allowed, self.conns)
             while len(owned) < allowed and not self.stop.is_set() and not self.errors:
@@ -1161,15 +1212,44 @@ class Download:
                 speeds.append((s["v"], w))
         for k in [k for k in rows if k not in live]:
             del rows[k]
-        if (len(speeds) < 3 or now - began < 8 * x or now - track.get("restarted", 0) < 5 * x or self.limiter.limit or GLOBAL.limit
-                or self._left() < 4 * MIN_SPLIT):
+        if now - began < 8 * x or now - track.get("restarted", 0) < 5 * x or self.limiter.limit or GLOBAL.limit:
+            return
+        if speeds:
+            cur_med = sorted(v for v, _ in speeds)[len(speeds) // 2]
+            track["peak"] = max(track.get("peak", 0), cur_med)
+        if self._left() < 4 * MIN_SPLIT:
+            # Tail stall rescue: in the last 4 MB, rescue any single connection crawling below 32 KB/s on an otherwise fast line
+            if speeds and track.get("peak", 0) >= 150_000:
+                slowest_speed, slowest = min(speeds, key=lambda pair: pair[0])
+                if slowest_speed < 32_000 and slowest.get("restarts", 0) < 3:
+                    slowest["restart"], slowest["restarts"] = True, slowest.get("restarts", 0) + 1
+                    track["restarted"] = now
+                    rows.pop(id(slowest), None)
+            return
+        if len(speeds) < 3:
             return
         median = sorted(v for v, _ in speeds)[len(speeds) // 2]
-        slowest_speed, slowest = min(speeds, key=lambda x: x[0])
+        slowest_speed, slowest = min(speeds, key=lambda pair: pair[0])
         if median >= 150_000 and slowest_speed < median / 4 and slowest.get("restarts", 0) < 3:
             slowest["restart"], slowest["restarts"] = True, slowest.get("restarts", 0) + 1
             track["restarted"] = now
             rows.pop(id(slowest), None)
+
+    def _commit(self, f, seg, end, data, row, ip, sources, url):
+        """Account for and write one batch of received bytes at the piece's next byte (the piece's back half may have been
+        taken by another connection meanwhile: those bytes are dropped, the other connection fetches them)."""
+        with self.lock:
+            pos = seg[0]
+            take = max(0, min(len(data), min(seg[1], end) - pos + 1))
+            seg[0] += take
+            row["got"] = row.get("got", 0) + take
+            if ip:
+                self.by_link[ip] = self.by_link.get(ip, 0) + take
+            if len(sources) > 1:
+                self.by_source[url] = self.by_source.get(url, 0) + take
+        if take > 0:
+            f.seek(pos)
+            f.write(memoryview(data)[:take])
 
     def _worker(self, sources, part, seg, pool=(None,), k=0, row=None):
         if isinstance(sources, str):
@@ -1194,25 +1274,28 @@ class Download:
                     if not content_range or tuple(map(int, content_range.groups())) != (before, end, self.size):
                         raise IOError("server returned an incorrect Content-Range")
                     row["info"] = "Receiving data..."
-                    f.seek(seg[0])
-                    while not self.stop.is_set() and seg[0] <= min(seg[1], end):
-                        if row.get("restart"):  # _replace_slow: this connection is far slower than the others
-                            raise _Reconnect()
-                        chunk = r.read(self._read_size())
-                        if not chunk:
-                            raise IOError("connection closed early")
-                        with self.lock:  # seg[1] can shrink when another connection steals half
-                            pos = seg[0]
-                            take = max(0, min(len(chunk), min(seg[1], end) - pos + 1))
-                            seg[0] += take
-                            row["got"] = row.get("got", 0) + take
-                            if ip:
-                                self.by_link[ip] = self.by_link.get(ip, 0) + take
-                            if len(sources) > 1:
-                                self.by_source[url] = self.by_source.get(url, 0) + take
-                        if take > 0:
-                            f.seek(pos)
-                            f.write(chunk[:take])
+                    # Data is collected in `batch` and handed over (lock, counters, one disk write) per FLUSH_BYTES or
+                    # FLUSH_SECS. seg[0] moves only then, so the resume file never claims bytes that are not on disk;
+                    # whatever is collected is also handed over when the connection ends, drops, is replaced or paused.
+                    batch, flushed = bytearray(), time.monotonic()
+                    want = CHUNK  # read size: grows with this connection's speed (a read waits until it is full, so on a slow line it stays small)
+                    try:
+                        while not self.stop.is_set() and seg[0] + len(batch) <= min(seg[1], end):
+                            if row.get("restart"):  # _replace_slow: this connection is far slower than the others
+                                raise _Reconnect()
+                            chunk = r.read(self._read_size(want))
+                            if not chunk:
+                                raise IOError("connection closed early")
+                            batch += chunk
+                            now = time.monotonic()
+                            if len(batch) >= FLUSH_BYTES or now - flushed >= FLUSH_SECS:
+                                rate = len(batch) / max(now - flushed, 0.001)  # bytes/s of this connection since the last hand-over
+                                want = max(CHUNK, min(READ_MAX, 1 << int(rate * 0.1).bit_length() >> 1))  # ~0.1 s of data, a power of 2
+                                full, batch, flushed = batch, bytearray(), now  # emptied first: a failing write is never repeated
+                                self._commit(f, seg, end, full, row, ip, sources, url)
+                    finally:
+                        if batch:
+                            self._commit(f, seg, end, batch, row, ip, sources, url)
                 fails = 0  # finished this request; range_cap means the loop asks for the next one
             except _Reconnect:
                 row["info"] = "Switching to a faster connection..."  # the piece's progress is kept; not a failure
