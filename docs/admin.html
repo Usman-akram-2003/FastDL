@@ -4,79 +4,230 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>FastDL admin</title>
+<title>FastDL Admin Console</title>
 <style>
-  :root { --bg: #ffffff; --alt: #f5f7fa; --fg: #1d2127; --muted: #5a6270; --line: #dde1e7; --accent: #1f5fd6; --bad: #c62828; --good: #2e7d32; color-scheme: light dark; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #14161a; --alt: #1a1d22; --fg: #e8eaed; --muted: #9aa1ac; --line: #30343b; --accent: #4d8bf5; --bad: #ef5350; --good: #66bb6a; } }
+  :root {
+    --bg: #0d1117; --surface: #161b22; --surface2: #1c222b; --line: #2b323c;
+    --text: #e6edf3; --soft: #9aa4b2; --muted: #6e7885;
+    --accent: #2f81f7; --accent-soft: rgba(47,129,247,.14);
+    --good: #3fb950; --good-soft: rgba(63,185,80,.14);
+    --warn: #d29922; --warn-soft: rgba(210,153,34,.15);
+    --bad: #f85149; --bad-soft: rgba(248,81,73,.14);
+    --teal: #2ea89b;
+    color-scheme: dark;
+  }
+  body.light {
+    --bg: #f4f6f9; --surface: #ffffff; --surface2: #edf1f6; --line: #d6dde6;
+    --text: #141920; --soft: #4b5563; --muted: #6b7684;
+    --accent: #1c64d8; --accent-soft: rgba(28,100,216,.10);
+    --good: #1f8a3c; --good-soft: rgba(31,138,60,.11);
+    --warn: #b07410; --warn-soft: rgba(176,116,16,.13);
+    --bad: #cf342e; --bad-soft: rgba(207,52,46,.10);
+    --teal: #158478;
+    color-scheme: light;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
-  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
-  h1 { font-size: 22px; margin: 0; flex: 1; }
-  button { font: inherit; border: 1px solid var(--line); background: var(--alt); color: var(--fg); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13.5px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  main { max-width: 1220px; margin: 0 auto; padding: 20px 20px 64px; }
+
+  .topbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+  .brand { display: flex; align-items: center; gap: 11px; flex: 1; min-width: 240px; }
+  .logo { width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 16px; flex-shrink: 0; }
+  .brand h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+  .brand small { display: block; font-size: 11.5px; color: var(--muted); }
+
+  .seg { display: inline-flex; background: var(--surface2); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--soft); padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+
+  button { font: inherit; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 8px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s; }
+  button:hover:not(:disabled) { border-color: var(--soft); }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); }
   button.bad { color: var(--bad); }
+  button.bad:hover:not(:disabled) { border-color: var(--bad); background: var(--bad-soft); }
+  button.sm { padding: 4px 9px; font-size: 12px; }
   button:disabled { opacity: .5; cursor: default; }
-  input, select { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); width: 100%; max-width: 360px; }
-  .muted { color: var(--muted); }
-  .note { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--alt); }
-  .stats { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
-  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; background: var(--alt); }
-  .stat b { font-size: 20px; display: block; }
-  .tabs { display: flex; gap: 6px; margin: 12px 0; }
-  .tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
-  table { border-collapse: collapse; width: 100%; min-width: 760px; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--alt); }
+
+  input, select { font: inherit; padding: 7px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+
+  .err { color: var(--bad); margin: 0 0 10px; min-height: 1.2em; font-weight: 600; }
+  .note { padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--soft); margin-bottom: 14px; }
+  .muted { color: var(--muted); font-size: 11.5px; }
+
+  .tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+  .tabs button[role="tab"] { background: transparent; border: 1px solid transparent; color: var(--soft); padding: 7px 14px; border-radius: 9px; font-size: 13px; }
+  .tabs button[role="tab"][aria-selected="true"] { background: var(--accent-soft); color: var(--accent); border-color: rgba(47,129,247,.32); }
+  .spacer { flex: 1; }
+
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 16px; }
+  .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .kpi .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 700; }
+  .kpi .val { font-size: 24px; font-weight: 800; margin: 4px 0 2px; letter-spacing: -.02em; }
+  .kpi .sub { font-size: 11.5px; color: var(--soft); }
+  .kpi .sub.good { color: var(--good); font-weight: 600; }
+  .kpi .sub.warn { color: var(--warn); font-weight: 600; }
+
+  .grid2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; margin-bottom: 14px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 16px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 15px 16px; }
+  .card-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  .card-h h2 { margin: 0; font-size: 13.5px; font-weight: 700; }
+  .card-h span { font-size: 11.5px; color: var(--muted); }
+
+  .bars { display: flex; flex-direction: column; gap: 9px; }
+  .brow { display: grid; grid-template-columns: minmax(90px, 125px) 1fr 38px; align-items: center; gap: 10px; font-size: 12.5px; }
+  .brow .bname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brow b { text-align: right; font-variant-numeric: tabular-nums; }
+  .btrack { height: 9px; border-radius: 99px; background: var(--surface2); overflow: hidden; }
+  .bfill { height: 100%; border-radius: 99px; background: var(--accent); min-width: 4px; }
+  .bfill.good { background: var(--good); }
+  .bfill.teal { background: var(--teal); }
+  .bfill.warn { background: var(--warn); }
+
+  .donut-wrap { display: flex; align-items: center; gap: 20px; padding: 6px 4px; flex-wrap: wrap; }
+  .legend { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 150px; }
+  .leg { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+  .leg b { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .chart-legend { display: flex; gap: 16px; font-size: 11.5px; color: var(--soft); margin-top: 6px; flex-wrap: wrap; }
+  .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .toolbar input[type="search"] { width: 280px; max-width: 100%; }
+  .pill-f { padding: 5px 11px; border-radius: 99px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); background: var(--surface); color: var(--soft); cursor: pointer; }
+  .pill-f.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+  .wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+  table { border-collapse: collapse; width: 100%; min-width: 780px; font-size: 12.5px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--surface2); font-weight: 700; }
+  tbody tr:last-child td { border-bottom: none; }
   tr.user { cursor: pointer; }
-  tr.user:hover { background: var(--alt); }
-  tr.devices > td { background: var(--alt); padding: 0 10px 10px 34px; }
-  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; border: 1px solid currentColor; }
-  .on { color: var(--good); } .off { color: var(--bad); }
-  .err { color: var(--bad); margin: 8px 0; min-height: 1.2em; }
+  tr.user:hover > td { background: var(--surface2); }
+  tr.devices > td { background: var(--surface2); padding: 10px 14px 12px 32px; }
+  tr.devices table { min-width: 540px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+
+  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+  .badge.on { background: var(--good-soft); color: var(--good); }
+  .badge.off { background: var(--bad-soft); color: var(--bad); }
+  .badge.pro { background: var(--warn-soft); color: var(--warn); border: 1px solid rgba(210,153,34,.35); }
+  .badge.free { background: var(--surface2); color: var(--soft); border: 1px solid var(--line); }
+  .online-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); display: inline-block; margin-right: 4px; vertical-align: middle; }
+  .plan-edit { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .plan-edit select, .plan-edit input { padding: 4px 7px; font-size: 12px; }
+  .act-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+  @media (max-width: 1040px) { .kpis { grid-template-columns: repeat(3, 1fr); } .grid2, .grid3 { grid-template-columns: 1fr; } }
+  @media (max-width: 600px) { .kpis { grid-template-columns: repeat(2, 1fr); } main { padding: 14px 12px 48px; } }
 </style>
 </head>
 <body>
 <main>
-  <header>
-    <h1>FastDL admin</h1>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">⚡</div>
+      <div>
+        <h1>FastDL Admin Console</h1>
+        <small>Live user telemetry, device health, and plan management</small>
+      </div>
+    </div>
+    <div class="seg" role="group" aria-label="Theme">
+      <button type="button" id="thDark" class="on">Dark</button>
+      <button type="button" id="thLight">Light</button>
+    </div>
     <span id="who" class="muted"></span>
-    <button id="signIn" class="primary" hidden>Sign in with Google</button>
-    <button id="signOut" hidden>Sign out</button>
+    <button type="button" id="reload" hidden>Refresh</button>
+    <button type="button" id="signIn" class="primary" hidden>Sign in with Google</button>
+    <button type="button" id="signOut" hidden>Sign out</button>
   </header>
+
   <div id="err" class="err" role="alert"></div>
   <div id="msg" class="note" hidden></div>
 
   <section id="admin" hidden>
-    <div class="stats">
-      <div class="stat"><b id="sUsers">0</b>users</div>
-      <div class="stat"><b id="sActive">0</b>active</div>
-      <div class="stat"><b id="sPro">0</b>Pro</div>
-      <div class="stat"><b id="sDisabled">0</b>deactivated</div>
-      <div class="stat"><b id="sDevices">0</b>devices</div>
-      <div class="stat"><b id="sWindows">0</b>Windows</div>
-      <div class="stat"><b id="sAndroid">0</b>Android</div>
-      <div class="stat"><b id="sToday">0</b>seen in the last 24 h</div>
-    </div>
     <div class="tabs" role="tablist">
-      <button role="tab" id="tUsers" aria-selected="true">Users</button>
-      <button role="tab" id="tLog" aria-selected="false">Admin log</button>
-      <button id="reload" title="Load again">Refresh</button>
+      <button type="button" role="tab" id="tAnalytics" aria-selected="true">Analytics</button>
+      <button type="button" role="tab" id="tUsers" aria-selected="false">Users</button>
+      <button type="button" role="tab" id="tLog" aria-selected="false">Admin Log</button>
+      <div class="spacer"></div>
+      <button type="button" id="exportCsv">Export CSV</button>
     </div>
-    <div id="usersView">
-      <p><input id="search" type="search" placeholder="Search email, name, country, device, Windows or Android" aria-label="Search users"></p>
-      <div class="wrap"><table>
-        <thead><tr><th>User</th><th>Status</th><th>Plan</th><th>Devices</th><th>Countries</th><th>Last seen</th><th>Joined</th><th></th></tr></thead>
-        <tbody id="users"></tbody>
-      </table></div>
-      <p class="muted">Click a user to see their devices. Deactivating ends all their sign-ins at once; their apps stop at the next check (at start, then daily).</p>
+
+    <div class="kpis">
+      <div class="kpi"><div class="lbl">Total Users</div><div class="val" id="sUsers">0</div><div class="sub good" id="sUsersSub">+0 this week</div></div>
+      <div class="kpi"><div class="lbl">Active (24 h)</div><div class="val" id="sToday">0</div><div class="sub" id="sTodaySub">0% of accounts</div></div>
+      <div class="kpi"><div class="lbl">Pro Accounts</div><div class="val" id="sPro">0</div><div class="sub warn" id="sProSub">0% Pro · 0 Free</div></div>
+      <div class="kpi"><div class="lbl">Online Now</div><div class="val" id="sOnline" style="color:var(--good)">0</div><div class="sub" id="sOnlineSub">0 Win · 0 Android</div></div>
+      <div class="kpi"><div class="lbl">Active Devices</div><div class="val" id="sDevices">0</div><div class="sub" id="sDevicesSub">0 Win · 0 Android</div></div>
+      <div class="kpi"><div class="lbl">Deactivated</div><div class="val" id="sDisabled" style="color:var(--bad)">0</div><div class="sub">Signed out globally</div></div>
     </div>
+
+    <div id="analyticsView">
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h">
+            <h2>Daily Active Devices &amp; New Signups (14 days)</h2>
+            <span id="updatedAt">Updated just now</span>
+          </div>
+          <div id="trendChart"></div>
+          <div class="chart-legend">
+            <span><i class="dot" style="background:var(--accent)"></i>Active devices</span>
+            <span><i class="dot" style="background:var(--good)"></i>New signups</span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h">
+            <h2>Platform &amp; Plan Split</h2>
+            <span id="splitMeta">0 active devices</span>
+          </div>
+          <div class="donut-wrap" id="splitChart"></div>
+        </div>
+      </div>
+
+      <div class="grid3">
+        <div class="card">
+          <div class="card-h"><h2>Windows Versions</h2><span id="winVerMeta">0 PCs</span></div>
+          <div class="bars" id="winVerBars"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>Android Versions</h2><span id="andVerMeta">0 phones</span></div>
+          <div class="bars" id="andVerBars"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h2>Top Countries</h2><span>By active devices</span></div>
+          <div class="bars" id="countryBars"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="usersView" hidden>
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Search email, name, country, device, Windows or Android" aria-label="Search users">
+        <button type="button" class="pill-f on" data-f="all" id="fAll">All</button>
+        <button type="button" class="pill-f" data-f="online" id="fOnline">Online now</button>
+        <button type="button" class="pill-f" data-f="pro" id="fPro">Pro</button>
+        <button type="button" class="pill-f" data-f="free" id="fFree">Free</button>
+        <button type="button" class="pill-f" data-f="disabled" id="fDisabled">Deactivated</button>
+      </div>
+      <div class="wrap">
+        <table>
+          <thead><tr><th>User</th><th>Status</th><th>Plan</th><th>Devices</th><th>Countries</th><th>Last seen</th><th>Joined</th><th>Actions</th></tr></thead>
+          <tbody id="users"></tbody>
+        </table>
+      </div>
+      <p class="muted" style="margin-top:10px">Click any user row to inspect or sign out individual devices. Deactivating ends all their sessions globally; apps lock at the next check-in.</p>
+    </div>
+
     <div id="logView" hidden>
-      <div class="wrap"><table>
-        <thead><tr><th>When</th><th>Admin</th><th>Action</th><th>User</th><th>Device</th></tr></thead>
-        <tbody id="log"></tbody>
-      </table></div>
+      <div class="wrap">
+        <table>
+          <thead><tr><th>When</th><th>Admin</th><th>Action</th><th>User</th><th>Device</th></tr></thead>
+          <tbody id="log"></tbody>
+        </table>
+      </div>
     </div>
   </section>
 </main>
@@ -87,16 +238,72 @@
 // listed in public.admins (see supabase/accounts.sql). Never put the service_role / secret key here.
 const SUPABASE_URL = "https://viuochfrzqodtrvgmtij.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_yhLVLNRSnAl92s3sndtJ7g_xIWwH9s2";
+const ONLINE_WINDOW_MS = 95 * 1000;
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const svgEl = (tag, attrs = {}) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); return e; };
 const when = t => t ? new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never";
-const show = (text) => { $("msg").hidden = !text; $("msg").textContent = text || ""; };
+const show = text => { $("msg").hidden = !text; $("msg").textContent = text || ""; };
 const fail = e => { $("err").textContent = e ? (e.message || String(e)) : ""; };
+const effectivePro = u => u.plan === "pro" && (!u.plan_until || Date.parse(u.plan_until) > Date.now());
 
-let db, users = [], devices = [], me = null;
+let db, users = [], devices = [], remoteOnline = new Map(), me = null;
+let activeTab = "analytics", activeFilter = "all";
+
+function applyTheme(mode) {
+  const light = mode === "light";
+  document.body.classList.toggle("light", light);
+  $("thDark").classList.toggle("on", !light);
+  $("thLight").classList.toggle("on", light);
+  try { localStorage.setItem("fastdl_admin_theme", light ? "light" : "dark"); } catch {}
+}
+
+function initTheme() {
+  let saved = "dark";
+  try { saved = localStorage.getItem("fastdl_admin_theme") || "dark"; } catch {}
+  applyTheme(saved);
+  $("thDark").onclick = () => applyTheme("dark");
+  $("thLight").onclick = () => applyTheme("light");
+}
+
+function isDeviceOnline(d) {
+  if (d.signed_out_at) return false;
+  const rSeen = remoteOnline.get(`${d.user_id}:${d.device_key}`);
+  const ts = Math.max(d.last_seen ? Date.parse(d.last_seen) : 0, rSeen || 0);
+  return ts > 0 && (Date.now() - ts) <= ONLINE_WINDOW_MS;
+}
+
+function setTab(name) {
+  activeTab = name;
+  for (const [id, key] of [["tAnalytics", "analytics"], ["tUsers", "users"], ["tLog", "log"]]) {
+    $(id).setAttribute("aria-selected", String(name === key));
+  }
+  $("analyticsView").hidden = name !== "analytics";
+  $("usersView").hidden = name !== "users";
+  $("logView").hidden = name !== "log";
+  if (name === "log") loadLog();
+}
+
+function setFilter(f) {
+  activeFilter = f;
+  document.querySelectorAll(".pill-f").forEach(b => b.classList.toggle("on", b.dataset.f === f));
+  renderUsers();
+}
 
 async function start() {
+  initTheme();
+  if (window.__FASTDL_ADMIN_MOCK__) {
+    me = window.__FASTDL_ADMIN_MOCK__.me;
+    users = window.__FASTDL_ADMIN_MOCK__.users;
+    devices = window.__FASTDL_ADMIN_MOCK__.devices;
+    remoteOnline = new Map(window.__FASTDL_ADMIN_MOCK__.onlinePairs || []);
+    $("who").textContent = me.email;
+    $("signOut").hidden = false; $("reload").hidden = false; $("admin").hidden = false;
+    wireControls();
+    renderAll();
+    return;
+  }
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return show("Not set up yet: put the Supabase project address and anon key in this page.");
   db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   $("signIn").onclick = () => db.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname } });
@@ -109,53 +316,234 @@ async function start() {
   const { data: admin, error } = await db.rpc("is_admin");
   if (error) return fail(error);
   if (!admin) return show("This account isn't an admin. In Supabase → SQL Editor, run the line at the end of supabase/accounts.sql with this email.");
-  $("admin").hidden = false;
-  $("tUsers").onclick = () => tab(false); $("tLog").onclick = () => tab(true);
-  $("reload").onclick = load; $("search").oninput = render;
+  $("admin").hidden = false; $("reload").hidden = false;
+  wireControls();
   await load();
 }
 
-function tab(log) {
-  $("tUsers").setAttribute("aria-selected", String(!log)); $("tLog").setAttribute("aria-selected", String(log));
-  $("usersView").hidden = log; $("logView").hidden = !log;
-  if (log) loadLog();
+function wireControls() {
+  $("tAnalytics").onclick = () => setTab("analytics");
+  $("tUsers").onclick = () => setTab("users");
+  $("tLog").onclick = () => setTab("log");
+  $("reload").onclick = () => load();
+  $("search").oninput = () => renderUsers();
+  $("exportCsv").onclick = exportCsv;
+  document.querySelectorAll(".pill-f").forEach(b => { b.onclick = () => setFilter(b.dataset.f); });
 }
 
 async function load() {
   fail();
-  const [u, d] = await Promise.all([
+  if (window.__FASTDL_ADMIN_MOCK__) { renderAll(); return; }
+  const [u, d, rd] = await Promise.all([
     db.from("profiles").select("*").order("created_at", { ascending: false }),
     db.from("devices").select("*").order("last_seen", { ascending: false }),
+    db.from("remote_devices").select("user_id,device_key,last_seen").then(r => r, () => ({ data: [] })),
   ]);
   if (u.error || d.error) return fail(u.error || d.error);
-  users = u.data; devices = d.data;
-  const day = Date.now() - 864e5;
-  $("sUsers").textContent = users.length;
-  $("sActive").textContent = users.filter(x => x.status === "active").length;
-  $("sPro").textContent = users.filter(x => x.plan === "pro").length;
-  $("sDisabled").textContent = users.filter(x => x.status !== "active").length;
-  $("sDevices").textContent = devices.filter(x => !x.signed_out_at).length;
-  $("sWindows").textContent = devices.filter(x => !x.signed_out_at && x.platform === "windows").length;
-  $("sAndroid").textContent = devices.filter(x => !x.signed_out_at && x.platform === "android").length;
-  $("sToday").textContent = users.filter(x => x.last_seen && Date.parse(x.last_seen) > day).length;
-  render();
+  users = u.data || [];
+  devices = d.data || [];
+  remoteOnline = new Map();
+  for (const r of (rd && rd.data) || []) {
+    if (r.user_id && r.device_key && r.last_seen) remoteOnline.set(`${r.user_id}:${r.device_key}`, Date.parse(r.last_seen));
+  }
+  renderAll();
 }
 
-function render() {
-  const q = $("search").value.trim().toLowerCase();
-  const tbody = $("users"); tbody.replaceChildren();
+function renderAll() {
+  const now = Date.now(), day = now - 864e5, week = now - 7 * 864e5;
+  const activeDevs = devices.filter(x => !x.signed_out_at);
+  const winDevs = activeDevs.filter(x => x.platform !== "android");
+  const andDevs = activeDevs.filter(x => x.platform === "android");
+  const onlineDevs = activeDevs.filter(isDeviceOnline);
+  const onlineWin = onlineDevs.filter(x => x.platform !== "android").length;
+  const onlineAnd = onlineDevs.filter(x => x.platform === "android").length;
+  const proUsers = users.filter(effectivePro);
+  const todayUsers = users.filter(x => x.last_seen && Date.parse(x.last_seen) > day);
+  const weekNew = users.filter(x => x.created_at && Date.parse(x.created_at) > week).length;
+  const disabledUsers = users.filter(x => x.status !== "active");
+
+  $("tUsers").textContent = `Users (${users.length})`;
+  $("sUsers").textContent = users.length;
+  $("sUsersSub").textContent = `+${weekNew} this week`;
+  $("sToday").textContent = todayUsers.length;
+  $("sTodaySub").textContent = `${users.length ? Math.round((todayUsers.length / users.length) * 100) : 0}% of accounts`;
+  $("sPro").textContent = proUsers.length;
+  const proPct = users.length ? Math.round((proUsers.length / users.length) * 100) : 0;
+  $("sProSub").textContent = `${proPct}% Pro · ${users.length - proUsers.length} Free`;
+  $("sOnline").textContent = onlineDevs.length;
+  $("sOnlineSub").textContent = `${onlineWin} Win · ${onlineAnd} Android`;
+  $("sDevices").textContent = activeDevs.length;
+  $("sDevicesSub").textContent = `${winDevs.length} Win · ${andDevs.length} Android`;
+  $("sDisabled").textContent = disabledUsers.length;
+  $("updatedAt").textContent = "Updated " + new Date().toLocaleTimeString(undefined, { timeStyle: "short" });
+
+  renderTrend();
+  renderSplit(winDevs.length, andDevs.length, proUsers.length, users.length - proUsers.length);
+  renderBars($("winVerBars"), $("winVerMeta"), countBy(winDevs, d => d.app_version || "unknown"), `${winDevs.length} PCs`, ["good", "", "warn"]);
+  renderBars($("andVerBars"), $("andVerMeta"), countBy(andDevs, d => d.app_version || "unknown"), `${andDevs.length} phones`, ["teal", "", "warn"]);
+  renderBars($("countryBars"), null, countBy(activeDevs, d => d.country || "Unknown"), null, ["", "teal", "good", "warn"]);
+
+  // Update filter pill counts
+  const onlineUserIds = new Set(onlineDevs.map(d => d.user_id));
+  $("fAll").textContent = `All (${users.length})`;
+  $("fOnline").textContent = `Online now (${users.filter(u => onlineUserIds.has(u.id)).length})`;
+  $("fPro").textContent = `Pro (${proUsers.length})`;
+  $("fFree").textContent = `Free (${users.length - proUsers.length})`;
+  $("fDisabled").textContent = `Deactivated (${disabledUsers.length})`;
+
+  renderUsers();
+}
+
+function countBy(list, fn) {
+  const m = new Map();
+  for (const x of list) { const k = fn(x); m.set(k, (m.get(k) || 0) + 1); }
+  return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+}
+
+function renderBars(container, metaEl, entries, metaText, tones) {
+  if (metaEl) metaEl.textContent = metaText;
+  container.replaceChildren();
+  if (!entries.length) { container.append(el("div", "No data yet.", "muted")); return; }
+  const max = Math.max(1, entries[0][1]);
+  entries.forEach(([label, count], idx) => {
+    const row = el("div", null, "brow");
+    const name = el("span", label, "bname"); name.title = label;
+    const track = el("div", null, "btrack");
+    const fill = el("div", null, "bfill " + (tones[idx % tones.length] || ""));
+    fill.style.width = Math.max(6, Math.round((count / max) * 100)) + "%";
+    track.append(fill);
+    row.append(name, track, el("b", String(count)));
+    container.append(row);
+  });
+}
+
+function renderSplit(winCount, andCount, proCount, freeCount) {
+  const totalDev = winCount + andCount;
+  const totalUsr = proCount + freeCount;
+  $("splitMeta").textContent = `${totalDev} active devices`;
+  const wrap = $("splitChart"); wrap.replaceChildren();
+  const r = 42, circ = 2 * Math.PI * r;
+  const winLen = totalDev ? (winCount / totalDev) * circ : 0;
+  const andLen = totalDev ? (andCount / totalDev) * circ : 0;
+
+  const svg = svgEl("svg", { viewBox: "0 0 110 110", width: 112, height: 112 });
+  svg.append(svgEl("circle", { cx: 55, cy: 55, r, fill: "none", stroke: "var(--surface2)", "stroke-width": 14 }));
+  if (winLen > 0) svg.append(svgEl("circle", { cx: 55, cy: 55, r, fill: "none", stroke: "var(--accent)", "stroke-width": 14, "stroke-dasharray": `${winLen} ${circ}`, "stroke-dashoffset": 0, transform: "rotate(-90 55 55)" }));
+  if (andLen > 0) svg.append(svgEl("circle", { cx: 55, cy: 55, r, fill: "none", stroke: "var(--teal)", "stroke-width": 14, "stroke-dasharray": `${andLen} ${circ}`, "stroke-dashoffset": -winLen, transform: "rotate(-90 55 55)" }));
+  const t1 = svgEl("text", { x: 55, y: 53, "text-anchor": "middle", fill: "var(--text)", "font-size": 18, "font-weight": 800 }); t1.textContent = String(totalDev);
+  const t2 = svgEl("text", { x: 55, y: 67, "text-anchor": "middle", fill: "var(--muted)", "font-size": 9.5 }); t2.textContent = "devices";
+  svg.append(t1, t2);
+
+  const legend = el("div", null, "legend");
+  const pct = (n, tot) => tot ? `${Math.round((n / tot) * 100)}%` : "0%";
+  const addLeg = (color, label, val) => {
+    const row = el("div", null, "leg");
+    const d = el("span", null, "dot"); d.style.background = color;
+    row.append(d, el("span", label), el("b", val));
+    legend.append(row);
+  };
+  addLeg("var(--accent)", "Windows", `${winCount} (${pct(winCount, totalDev)})`);
+  addLeg("var(--teal)", "Android", `${andCount} (${pct(andCount, totalDev)})`);
+  const sep = el("div"); sep.style.cssText = "height:1px;background:var(--line);margin:2px 0"; legend.append(sep);
+  addLeg("var(--warn)", "Pro Plan", `${proCount} (${pct(proCount, totalUsr)})`);
+  addLeg("var(--muted)", "Free Plan", `${freeCount} (${pct(freeCount, totalUsr)})`);
+  wrap.append(svg, legend);
+}
+
+function renderTrend() {
+  const host = $("trendChart"); host.replaceChildren();
+  const days = [];
+  const today = new Date(); today.setUTCHours(0, 0, 0, 0);
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(today.getTime() - i * 864e5);
+    const key = d.toISOString().slice(0, 10);
+    days.push({ key, label: d.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }), active: 0, signups: 0 });
+  }
+  const byKey = new Map(days.map(d => [d.key, d]));
   for (const u of users) {
+    if (u.created_at) { const b = byKey.get(u.created_at.slice(0, 10)); if (b) b.signups++; }
+  }
+  for (const dev of devices) {
+    if (dev.last_seen && !dev.signed_out_at) { const b = byKey.get(dev.last_seen.slice(0, 10)); if (b) b.active++; }
+  }
+  const maxY = Math.max(2, ...days.map(d => Math.max(d.active, d.signups)));
+  const W = 560, H = 138, padL = 12, padR = 12, padT = 14, padB = 22;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const xAt = i => padL + (i / (days.length - 1)) * plotW;
+  const yAt = v => padT + plotH - (v / maxY) * plotH;
+
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, style: "width:100%;height:136px;display:block" });
+  const defs = svgEl("defs");
+  const grad = svgEl("linearGradient", { id: "gActive", x1: 0, y1: 0, x2: 0, y2: 1 });
+  grad.append(svgEl("stop", { offset: "0%", "stop-color": "#2f81f7", "stop-opacity": "0.30" }), svgEl("stop", { offset: "100%", "stop-color": "#2f81f7", "stop-opacity": "0" }));
+  defs.append(grad); svg.append(defs);
+
+  for (const frac of [0, 0.5, 1]) {
+    const y = padT + frac * plotH;
+    svg.append(svgEl("line", { x1: padL, y1: y, x2: W - padR, y2: y, stroke: "var(--line)", "stroke-dasharray": frac < 1 ? "3 3" : "" }));
+  }
+
+  const ptsA = days.map((d, i) => `${xAt(i).toFixed(1)},${yAt(d.active).toFixed(1)}`);
+  const ptsS = days.map((d, i) => `${xAt(i).toFixed(1)},${yAt(d.signups).toFixed(1)}`);
+  const baseY = (padT + plotH).toFixed(1);
+  svg.append(svgEl("path", { d: `M${ptsA.join(" L")} L${xAt(days.length - 1).toFixed(1)},${baseY} L${xAt(0).toFixed(1)},${baseY} Z`, fill: "url(#gActive)" }));
+  svg.append(svgEl("path", { d: `M${ptsA.join(" L")}`, fill: "none", stroke: "var(--accent)", "stroke-width": 2.4, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+  svg.append(svgEl("path", { d: `M${ptsS.join(" L")}`, fill: "none", stroke: "var(--good)", "stroke-width": 2.0, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+
+  days.forEach((d, i) => {
+    const ca = svgEl("circle", { cx: xAt(i).toFixed(1), cy: yAt(d.active).toFixed(1), r: 3.2, fill: "var(--accent)" });
+    const ta = svgEl("title"); ta.textContent = `${d.label}: ${d.active} active device(s)`; ca.append(ta); svg.append(ca);
+    const cs = svgEl("circle", { cx: xAt(i).toFixed(1), cy: yAt(d.signups).toFixed(1), r: 2.7, fill: "var(--good)" });
+    const ts = svgEl("title"); ts.textContent = `${d.label}: ${d.signups} signup(s)`; cs.append(ts); svg.append(cs);
+    if (i === 0 || i === 4 || i === 9 || i === 13) {
+      const lbl = svgEl("text", { x: xAt(i).toFixed(1), y: H - 5, "text-anchor": i === 0 ? "start" : i === 13 ? "end" : "middle", fill: "var(--muted)", "font-size": 10 });
+      lbl.textContent = d.label; svg.append(lbl);
+    }
+  });
+  host.append(svg);
+}
+
+function filteredUsers() {
+  const q = $("search").value.trim().toLowerCase();
+  return users.filter(u => {
     const mine = devices.filter(d => d.user_id === u.id);
+    const activeMine = mine.filter(d => !d.signed_out_at);
+    const hasOnline = activeMine.some(isDeviceOnline);
+    const pro = effectivePro(u);
+    if (activeFilter === "online" && !hasOnline) return false;
+    if (activeFilter === "pro" && !pro) return false;
+    if (activeFilter === "free" && pro) return false;
+    if (activeFilter === "disabled" && u.status === "active") return false;
+    if (!q) return true;
     const countries = [...new Set(mine.map(d => d.country).filter(Boolean))];
-    const hay = [u.email, u.name, u.plan || "free", ...countries, ...mine.map(d => d.name), ...mine.map(d => d.platform)].join(" ").toLowerCase();
-    if (q && !hay.includes(q)) continue;
+    const hay = [u.email, u.name, pro ? "pro" : "free", u.status, ...countries, ...mine.map(d => d.name), ...mine.map(d => d.platform), ...mine.map(d => d.app_version)].join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+function renderUsers() {
+  const tbody = $("users"); tbody.replaceChildren();
+  const list = filteredUsers();
+  for (const u of list) {
+    const mine = devices.filter(d => d.user_id === u.id);
+    const activeMine = mine.filter(d => !d.signed_out_at);
+    const hasOnline = activeMine.some(isDeviceOnline);
+    const countries = [...new Set(mine.map(d => d.country).filter(Boolean))];
+
     const row = el("tr", null, "user");
     const who = el("td"); who.append(el("div", u.name || "—"), el("div", u.email, "muted"));
-    const status = el("td"); status.append(el("span", u.status === "active" ? "Active" : "Deactivated", "pill " + (u.status === "active" ? "on" : "off")));
+    const status = el("td"); status.append(el("span", u.status === "active" ? "Active" : "Deactivated", "badge " + (u.status === "active" ? "on" : "off")));
     const plan = el("td"); planCell(plan, u);
+
+    const devTd = el("td");
+    if (hasOnline) devTd.append(el("span", null, "online-dot"));
+    const plats = [...new Set(activeMine.map(d => d.platform === "android" ? "Android" : "Windows"))].join(" + ");
+    devTd.append(document.createTextNode([String(activeMine.length), plats].filter(Boolean).join(" · ")));
+
     const act = el("td");
+    const actRow = el("div", null, "act-row");
     if (u.id !== me.id) {
-      const b = el("button", u.status === "active" ? "Deactivate" : "Activate", u.status === "active" ? "bad" : "primary");
+      const b = el("button", u.status === "active" ? "Deactivate" : "Activate", "sm " + (u.status === "active" ? "bad" : "primary"));
       b.onclick = async ev => {
         ev.stopPropagation();
         const next = u.status === "active" ? "disabled" : "active";
@@ -165,45 +553,54 @@ function render() {
         if (error) { b.disabled = false; return fail(error); }
         load();
       };
-      act.append(b);
-    } else act.append(el("span", "you", "muted"));
-    row.append(who, status, plan, el("td", [String(mine.filter(d => !d.signed_out_at).length), [...new Set(mine.filter(d => !d.signed_out_at).map(d => d.platform === "android" ? "Android" : "Windows"))].join(" + ")].filter(Boolean).join(" · ")), el("td", countries.join(", ") || "—"),
-      el("td", when(u.last_seen)), el("td", when(u.created_at)), act);
+      actRow.append(b);
+    } else actRow.append(el("span", "you", "muted"));
+    act.append(actRow);
+
+    row.append(who, status, plan, devTd, el("td", countries.join(", ") || "—"), el("td", when(u.last_seen)), el("td", when(u.created_at)), act);
     const more = el("tr", null, "devices"); more.hidden = true;
     const cell = el("td"); cell.colSpan = 8; more.append(cell);
     row.onclick = () => { more.hidden = !more.hidden; if (!more.hidden) deviceTable(cell, mine); };
     tbody.append(row, more);
   }
-  if (!tbody.children.length) { const r = el("tr"); const c = el("td", users.length ? "No match." : "No users yet.", "muted"); c.colSpan = 8; r.append(c); tbody.append(r); }
+  if (!tbody.children.length) {
+    const r = el("tr"); const c = el("td", users.length ? "No users match the current filter." : "No users yet.", "muted");
+    c.colSpan = 8; r.append(c); tbody.append(r);
+  }
 }
 
-// The Plan column: Free or Pro (optionally until a date), and Change. Nothing in the apps uses it yet.
 function planCell(cell, u) {
   cell.replaceChildren();
-  const pro = u.plan === "pro";
-  cell.append(el("span", pro ? "Pro" : "Free", "pill " + (pro ? "on" : "")));
+  const pro = effectivePro(u);
+  cell.append(el("span", pro ? "★ Pro" : "Free", "badge " + (pro ? "pro" : "free")));
   if (pro && u.plan_until) cell.append(el("div", "until " + new Date(u.plan_until).toLocaleDateString(), "muted"));
-  const change = el("button", "Change");
-  change.style.cssText = "display:block;margin-top:4px";
+  else if (pro) cell.append(el("div", "No expiry", "muted"));
+  else if (u.plan === "pro" && u.plan_until) cell.append(el("div", "Expired " + new Date(u.plan_until).toLocaleDateString(), "muted"));
+  const change = el("button", "Change", "sm");
+  change.style.cssText = "display:block;margin-top:5px";
   change.onclick = ev => {
     ev.stopPropagation();
     cell.replaceChildren();
+    const box = el("div", null, "plan-edit");
     const pick = el("select");
     for (const [value, label] of [["free", "Free"], ["pro", "Pro"]]) { const o = el("option", label); o.value = value; pick.append(o); }
     pick.value = u.plan || "free";
     const until = el("input"); until.type = "date"; until.title = "Pro until (empty: no end date)"; until.style.width = "auto";
     if (u.plan_until) until.value = u.plan_until.slice(0, 10);
-    const save = el("button", "Save", "primary"), cancel = el("button", "Cancel");
-    for (const x of [pick, until, save, cancel]) { x.style.margin = "2px"; x.addEventListener("click", e => e.stopPropagation()); }
+    const save = el("button", "Save", "sm primary"), cancel = el("button", "Cancel", "sm");
+    for (const x of [pick, until, save, cancel]) x.addEventListener("click", e => e.stopPropagation());
     save.onclick = async () => {
       save.disabled = true;
-      const { error } = await db.rpc("admin_set_plan", { p_user: u.id, p_plan: pick.value,
-        p_until: pick.value === "pro" && until.value ? new Date(until.value + "T23:59:59").toISOString() : null });
+      const { error } = await db.rpc("admin_set_plan", {
+        p_user: u.id, p_plan: pick.value,
+        p_until: pick.value === "pro" && until.value ? new Date(until.value + "T23:59:59").toISOString() : null,
+      });
       if (error) { save.disabled = false; return fail(error); }
       load();
     };
     cancel.onclick = () => planCell(cell, u);
-    cell.append(pick, until, save, cancel);
+    box.append(pick, until, save, cancel);
+    cell.append(box);
   };
   cell.append(change);
 }
@@ -216,10 +613,13 @@ function deviceTable(cell, list) {
   t.append(head);
   for (const d of list) {
     const r = el("tr");
+    const nameTd = el("td");
+    if (isDeviceOnline(d)) nameTd.append(el("span", null, "online-dot"));
+    nameTd.append(document.createTextNode(d.name || "—"));
     const act = el("td");
     if (d.signed_out_at) act.append(el("span", "signed out " + when(d.signed_out_at), "muted"));
     else {
-      const b = el("button", "Sign out", "bad");
+      const b = el("button", "Sign out", "sm bad");
       b.onclick = async () => {
         if (!confirm(`Sign out "${d.name || "this device"}"? The user can sign in on it again.`)) return;
         b.disabled = true;
@@ -229,25 +629,46 @@ function deviceTable(cell, list) {
       };
       act.append(b);
     }
-    r.append(el("td", d.name || "—"), el("td", [d.platform, d.app_version].filter(Boolean).join(" ")),
-      el("td", d.country || "—"), el("td", when(d.first_seen)), el("td", when(d.last_seen)), act);
+    r.append(nameTd, el("td", [d.platform, d.app_version].filter(Boolean).join(" ")), el("td", d.country || "—"), el("td", when(d.first_seen)), el("td", when(d.last_seen)), act);
     t.append(r);
   }
   cell.append(t);
 }
 
+function csvSafe(v) {
+  let s = String(v == null ? "" : v);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+function exportCsv() {
+  const rows = [["Name", "Email", "Status", "Plan", "Plan Until", "Active Devices", "Countries", "Last Seen", "Joined"]];
+  for (const u of filteredUsers()) {
+    const mine = devices.filter(d => d.user_id === u.id && !d.signed_out_at);
+    const countries = [...new Set(mine.map(d => d.country).filter(Boolean))].join(" ");
+    rows.push([u.name || "", u.email || "", u.status || "", effectivePro(u) ? "pro" : "free", u.plan_until || "", mine.length, countries, u.last_seen || "", u.created_at || ""]);
+  }
+  const blob = new Blob([rows.map(r => r.map(csvSafe).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `fastdl-users-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+
 async function loadLog() {
+  if (window.__FASTDL_ADMIN_MOCK__) return;
   const { data, error } = await db.from("admin_log").select("*").order("at", { ascending: false }).limit(200);
   if (error) return fail(error);
   const email = id => (users.find(u => u.id === id) || {}).email || id || "—";
   const dev = id => (devices.find(d => d.id === id) || {}).name || (id ? "a device" : "—");
   const tbody = $("log"); tbody.replaceChildren();
-  for (const x of data) {
+  for (const x of data || []) {
     const r = el("tr");
     r.append(el("td", when(x.at)), el("td", email(x.admin_id)), el("td", x.action), el("td", email(x.user_id)), el("td", dev(x.device_id)));
     tbody.append(r);
   }
-  if (!data.length) { const r = el("tr"); const c = el("td", "Nothing yet.", "muted"); c.colSpan = 5; r.append(c); tbody.append(r); }
+  if (!tbody.children.length) { const r = el("tr"); const c = el("td", "Nothing yet.", "muted"); c.colSpan = 5; r.append(c); tbody.append(r); }
 }
 
 start().catch(fail);

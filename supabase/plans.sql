@@ -18,3 +18,22 @@ end $$;
 
 revoke execute on function public.admin_set_plan(uuid, text, timestamptz) from public, anon;
 grant execute on function public.admin_set_plan(uuid, text, timestamptz) to authenticated;
+
+-- Signed-in apps call this after check_in to read their own Free/Pro plan and expiry (badge-only; expired Pro -> free).
+create or replace function public.get_my_plan() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := auth.uid();
+  v_plan text;
+  v_until timestamptz;
+begin
+  if uid is null then raise exception 'not signed in'; end if;
+  select plan, plan_until into v_plan, v_until from public.profiles where id = uid;
+  if v_plan = 'pro' and (v_until is null or v_until > now()) then
+    return jsonb_build_object('plan', 'pro', 'plan_until', v_until);
+  end if;
+  return jsonb_build_object('plan', 'free', 'plan_until', null);
+end $$;
+
+revoke execute on function public.get_my_plan() from public, anon;
+grant execute on function public.get_my_plan() to authenticated;

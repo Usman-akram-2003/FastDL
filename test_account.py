@@ -28,6 +28,7 @@ class FakeSupabase(BaseHTTPRequestHandler):
     refreshes = 0
     reject_access = False
     deleted = 0
+    plan_reply = {"plan": "free", "plan_until": None}
 
     def log_message(self, *a):
         pass
@@ -72,6 +73,11 @@ class FakeSupabase(BaseHTTPRequestHandler):
                 return self.reply(401, {"message": "JWT expired"})
             FakeSupabase.checkins.append(body)
             return self.reply(200, FakeSupabase.answer)
+        if url.path == "/rest/v1/rpc/get_my_plan":
+            assert self.headers["Authorization"].startswith("Bearer access-")
+            if FakeSupabase.plan_reply is None:
+                return self.reply(404, {"message": "not found"})
+            return self.reply(200, FakeSupabase.plan_reply)
         if url.path == "/rest/v1/rpc/delete_my_account":
             assert self.headers["Authorization"].startswith("Bearer access-")
             FakeSupabase.deleted += 1
@@ -105,6 +111,7 @@ class AccountTests(unittest.TestCase):
         FakeSupabase.deleted = 0
         FakeSupabase.blocked, FakeSupabase.agents = False, []
         FakeSupabase.logouts, FakeSupabase.refreshes, FakeSupabase.reject_access = [], 0, False
+        FakeSupabase.plan_reply = {"plan": "free", "plan_until": None}
         self.a = fastdl_account.Account(self.home, 9614, "1.15")
 
     def sign_in(self):
@@ -238,6 +245,26 @@ class AccountTests(unittest.TestCase):
         self.assertFalse(self.a.allowed())
         self.assertIsNone(self.a.state()["email"])
         self.assertEqual(FakeSupabase.logouts, ["local"], "never sign out the user's other devices")
+
+    def test_plan_badge_and_expiry(self):
+        FakeSupabase.plan_reply = {"plan": "pro", "plan_until": None}
+        self.assertIsNone(self.sign_in())
+        st = self.a.state()
+        self.assertEqual((st["plan"], st["plan_until"]), ("pro", None))
+        # Future expiry remains Pro
+        FakeSupabase.plan_reply = {"plan": "pro", "plan_until": "2099-12-31T23:59:59Z"}
+        self.a.check()
+        self.assertEqual(self.a.state()["plan"], "pro")
+        self.assertEqual(self.a.state()["plan_until"], "2099-12-31T23:59:59Z")
+        # Expired Pro automatically downgrades to Free locally even offline
+        self.a.s["plan_until"] = "2020-01-01T00:00:00Z"
+        self.assertEqual((self.a.state()["plan"], self.a.state()["plan_until"]), ("free", None))
+        # Missing RPC (404) never breaks check-in
+        FakeSupabase.plan_reply = None
+        self.a.check()
+        self.assertTrue(self.a.allowed())
+        self.a.sign_out()
+        self.assertEqual(self.a.state()["plan"], "free")
 
 
 class AccountApiTests(unittest.TestCase):

@@ -8,6 +8,7 @@ At start and once a day the app checks in (public.check_in in supabase/accounts.
 answers 'active', 'disabled' (an admin deactivated the user) or 'signed_out' (an admin signed this device out).
 No answer (offline, Supabase down): FastDL keeps working until 7 days after the last good check."""
 import base64
+import datetime
 import hashlib
 import json
 import os
@@ -131,10 +132,29 @@ class Account:
             return (bool(self.s.get("refresh")) and self.s.get("status") == "active"
                     and time.time() - self.s.get("last_ok", 0) < GRACE)
 
+    def _effective_plan(self):
+        """Return (plan, plan_until) honoring local expiry so an expired Pro falls back to 'free' even offline."""
+        plan = self.s.get("plan")
+        until = self.s.get("plan_until")
+        if plan != "pro":
+            return "free", None
+        if until:
+            try:
+                dt = datetime.datetime.fromisoformat(str(until).replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=datetime.timezone.utc)
+                if dt <= datetime.datetime.now(datetime.timezone.utc):
+                    return "free", None
+            except ValueError:
+                pass
+        return "pro", until
+
     def state(self):
         with self.lock:
             s = self.s
+            plan, plan_until = self._effective_plan()
             return {"required": self.required, "allowed": self.allowed(), "email": s.get("email"), "name": s.get("name"),
+                    "plan": plan, "plan_until": plan_until,
                     "status": s.get("status") if s.get("refresh") or s.get("status") == "disabled" else None,
                     "waiting": bool(self.verifier and time.time() - self.pending_at < PENDING), "message": s.get("message")}
 
@@ -316,6 +336,14 @@ class Account:
         self.s["status"] = "active" if result == "active" else "disabled"
         self.s["last_ok"] = time.time()
         self.s["message"] = None if result == "active" else "This account was deactivated. Contact FastDL's developer."
+        if result == "active":
+            try:
+                p = self._call("/rest/v1/rpc/get_my_plan", {}, token=access)
+                if isinstance(p, dict) and p.get("plan") in ("free", "pro"):
+                    self.s["plan"] = p["plan"]
+                    self.s["plan_until"] = p.get("plan_until") if p["plan"] == "pro" else None
+            except (urllib.error.HTTPError, OSError, ValueError):
+                pass  # optional RPC: older deployments stay safely on cached/free plan
         self._save()
 
     def check_if_stale(self, age=60):
@@ -392,7 +420,7 @@ class Account:
             return None
 
     def _forget(self, message):
-        for k in ("refresh", "access", "access_exp", "email", "name", "last_ok"):
+        for k in ("refresh", "access", "access_exp", "email", "name", "last_ok", "plan", "plan_until"):
             self.s.pop(k, None)
         if self.s.get("status") != "disabled":
             self.s.pop("status", None)

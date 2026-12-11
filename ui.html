@@ -1031,6 +1031,18 @@
     padding: 2px 7px; border-radius: 5px; background: var(--accent-soft); color: var(--accent);
   }
   .dtag.ok { background: var(--ok-soft); color: var(--ok); }
+  .plan-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; letter-spacing: .02em;
+  }
+  .plan-badge.pro { background: rgba(210,153,34,.15); color: #d29922; border: 1px solid rgba(210,153,34,.38); }
+  :root[data-theme="light"] .plan-badge.pro { background: rgba(176,116,16,.12); color: #9a630a; border-color: rgba(176,116,16,.34); }
+  .plan-badge.free { background: var(--surface); color: var(--muted); border: 1px solid var(--line); }
+  .sb-pro {
+    display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 99px;
+    background: rgba(255,255,255,.22); color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .05em;
+    margin-left: 4px; vertical-align: middle;
+  }
   .dbody { padding: 16px 18px; display: flex; flex-direction: column; gap: 13px; max-height: calc(100vh - 150px); overflow-y: auto; }
   .field { display: flex; flex-direction: column; gap: 5px; }
   .field > span, .field > label { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
@@ -1710,8 +1722,14 @@
         <div class="spanel" data-spanel="account" id="oAccountSec" hidden>
           <div class="scard">
             <div class="slbl">Google Account</div>
-            <div class="pt-inline" style="justify-content:space-between">
-              <b id="oAccount" style="font-size:13px"></b>
+            <div class="pt-inline" style="justify-content:space-between;align-items:center">
+              <div style="display:flex;flex-direction:column;gap:3px;min-width:0">
+                <div class="pt-inline" style="gap:7px">
+                  <b id="oAccount" style="font-size:13px"></b>
+                  <span id="oPlanBadge" class="plan-badge free" hidden>Free</span>
+                </div>
+                <small class="muted" id="oPlanMeta"></small>
+              </div>
               <div class="pt-inline">
                 <button type="button" class="btn" id="oSignOut">Sign out</button>
                 <button type="button" class="btn" id="oDelete" style="color:var(--err)">Delete account</button>
@@ -2146,7 +2164,7 @@ const ACTIVE = new Set(["downloading", "queued"]);
 let items = [], sel = null, cat = "All Downloads", statusFilter = "all", online = true, net = { enabled: true, links: [] };
 let power = { pending: null, note: "" }, sched = { enabled: false }, customCats = [], upd = {}, syncState = { enabled: true, history: [], count: 0, last_ok: 0, last_error: "" };
 let remoteState = { enabled: false, device_key: "", devices: [], commands: [], error: "" }, selectedRemoteDevice = "", remoteNotice = "", remoteNoticeErr = false, remoteLastFetch = 0;
-let appOpts = { max_active: 3, version: "", theme: themePref }, accountEmail = "";
+let appOpts = { max_active: 3, version: "", theme: themePref }, accountEmail = "", accountPlan = "free", accountPlanUntil = null;
 let quiet = 0; // > 0 while many downloads are being added at once (batch, grabber): no progress window for them
 let seen = new Set(), loaded = false; // ids already shown, so only new downloads pop a progress window
 let inspTab = "status", inspFor = null, inspTabRendered = null, peakGlobalSpeed = 1024 * 1024;
@@ -2803,7 +2821,7 @@ function renderStatus() {
   const n = s => items.filter(d => d.status === s).length;
   const speed = items.reduce((a, d) => a + (d.status === "downloading" ? d.speed : 0), 0);
   $("status").innerHTML = online
-    ? `${accountEmail ? `<span><span class="dot">●</span> ${esc(accountEmail)}</span>` : `<span><span class="dot">●</span> ${n("downloading")} downloading</span>`}
+    ? `${accountEmail ? `<span><span class="dot">●</span> ${esc(accountEmail)}${accountPlan === "pro" ? `<span class="sb-pro" title="FastDL Pro">PRO</span>` : ""}</span>` : `<span><span class="dot">●</span> ${n("downloading")} downloading</span>`}
        <span>${items.length} download${items.length === 1 ? "" : "s"}</span>
        ${sched.enabled ? `<span>Scheduler: <b>${esc(sched.start)}${sched.stop ? "–" + esc(sched.stop) : ""}</b> · ${sched.waiting} waiting</span>` : ""}
        <span style="flex:1"></span>
@@ -3276,6 +3294,16 @@ $("bOptions").onclick = async () => {
   accountState().then(a => {
     if ($("oAccountTab")) $("oAccountTab").hidden = !a.email;
     $("oAccount").textContent = a.email ? `Signed in as ${a.email}` : "";
+    const pb = $("oPlanBadge"), pm = $("oPlanMeta");
+    if (pb && pm) {
+      const pro = a.plan === "pro";
+      pb.hidden = !a.email;
+      pb.className = "plan-badge " + (pro ? "pro" : "free");
+      pb.textContent = pro ? "★ Pro" : "Free";
+      pm.textContent = !a.email ? "" : pro
+        ? (a.plan_until ? `FastDL Pro · active until ${new Date(a.plan_until).toLocaleDateString()}` : "FastDL Pro · All features unlocked · No expiry")
+        : "FastDL Free · All FastDL features included";
+    }
   });
   $("oVersion").textContent = `This is FastDL ${o.version}.`; $("oUpdMsg").textContent = "";
   $("opt").showModal();
@@ -3757,7 +3785,11 @@ $("bUpdates").onclick = async () => {
 // ---- account: Google sign-in (required once FastDL's sign-in server is set up) ----
 const accountState = () => post("/api/account").then(r => r.json()).catch(() => ({}));
 function showAccount(a) {
-  if (a.email !== accountEmail) { accountEmail = a.email || ""; if (!DIALOG && !SOLO) renderStatus(); }
+  const nextEmail = a.email || "", nextPlan = a.plan === "pro" ? "pro" : "free", nextUntil = a.plan_until || null;
+  if (nextEmail !== accountEmail || nextPlan !== accountPlan || nextUntil !== accountPlanUntil) {
+    accountEmail = nextEmail; accountPlan = nextPlan; accountPlanUntil = nextUntil;
+    if (!DIALOG && !SOLO) renderStatus();
+  }
   const out = a.required && !a.allowed;
   $("signin").hidden = !out;
   if (!out) return;

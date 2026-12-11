@@ -14,6 +14,7 @@ const ALLOWED = new Set([
   "/auth/v1/token",
   "/auth/v1/logout",
   "/rest/v1/rpc/check_in",
+  "/rest/v1/rpc/get_my_plan",
   "/rest/v1/rpc/delete_my_account",
   "/rest/v1/rpc/sync_pull",
   "/rest/v1/rpc/sync_push",
