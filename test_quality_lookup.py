@@ -142,6 +142,42 @@ class QualityLookupTests(unittest.TestCase):
             self.assertTrue(menu['error'])
             self.assertEqual(menu['items'][0]['label'], 'Best quality')
 
+    def test_extension_cookie_header_skips_locked_browser_db_and_recovers_on_lock(self):
+        with patch.object(fastdl, 'settings', return_value={'cookies_browser': 'chrome', 'cookies_file': ''}):
+            self.assertEqual(fastdl.ytdlp_auth(), {'cookiesfrombrowser': ('chrome',)})
+            self.assertEqual(fastdl.ytdlp_auth({'Cookie': 'SAPISID=123'}), {}, 'extension Cookie must bypass locked Chrome DB')
+        # When cookiesfrombrowser fails with Chrome DB lock, formats() retries once without it
+        good = {'title': 'Clip', 'formats': [{'format_id': '18', 'height': 360, 'vcodec': 'avc1', 'acodec': 'aac',
+                                              'ext': 'mp4', 'protocol': 'https'}]}
+        seen_opts = []
+        class FakeYDL:
+            def __init__(self, opts):
+                seen_opts.append(opts)
+                self.opts = opts
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                pass
+            def extract_info(self, url, download=False, process=False):
+                if self.opts.get('cookiesfrombrowser'):
+                    raise RuntimeError('ERROR: Could not copy Chrome cookie database')
+                return good
+            def process_ie_result(self, raw, download=False):
+                return raw
+        fastdl.FORMATS_CACHE.clear(); fastdl.INFO_CACHE.clear()
+        with patch('yt_dlp.YoutubeDL', FakeYDL), patch.object(fastdl, 'ytdlp_auth', return_value={'cookiesfrombrowser': ('chrome',)}):
+            menu = fastdl.formats('https://www.youtube.com/watch?v=lockeddb', streams=[])
+            self.assertFalse(menu.get('error'), menu)
+            self.assertEqual(len(menu['items']), 1)
+            self.assertIn('cookiesfrombrowser', seen_opts[0])
+            self.assertNotIn('cookiesfrombrowser', seen_opts[-1])
+        fastdl.FORMATS_CACHE.clear(); fastdl.INFO_CACHE.clear()
+
+    def test_ytdlp_js_runtimes_discovers_deno_and_node(self):
+        with patch.object(fastdl, 'find_tool', side_effect=lambda n: f'C:/tools/{n}.exe' if n in ('deno', 'node') else None):
+            rt = fastdl.ytdlp_js_runtimes()
+            self.assertEqual(rt, {'js_runtimes': {'deno': {'path': 'C:/tools/deno.exe'}, 'node': {'path': 'C:/tools/node.exe'}}})
+
 
 if __name__ == '__main__':
     unittest.main()

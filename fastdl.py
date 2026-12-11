@@ -47,6 +47,8 @@ if os.path.isdir(_links_dir) and _links_dir.lower() not in os.environ.get("PATH"
 HOME = os.environ.get("FASTDL_HOME") or os.path.join(os.path.expanduser("~"), ".fastdl")
 PYLIB = os.path.join(os.path.expanduser("~"), ".fastdl", "pylib")  # newer yt-dlp from update_deps.py
 TOOLS_DIR = os.path.join(HOME, "tools")  # aria2c / ffmpeg / deno downloaded by FastDL itself (no winget needed)
+if os.path.isdir(TOOLS_DIR) and TOOLS_DIR.lower() not in os.environ.get("PATH", "").lower():
+    os.environ["PATH"] = TOOLS_DIR + os.pathsep + os.environ.get("PATH", "")
 
 
 def newer_video_overlay(directory):
@@ -560,16 +562,38 @@ def link_expired(e):
 COOKIE_BROWSERS = ("firefox", "chrome", "edge", "brave")
 
 
-def ytdlp_auth():
+def ytdlp_js_runtimes():
+    """Give yt-dlp explicit paths to Deno (TOOLS_DIR / PATH) and Node.js so YouTube's JS signature solver works even
+    when FastDL is launched from an installer or shortcut whose PATH lacks TOOLS_DIR."""
+    runtimes = {}
+    for name in ("deno", "node"):
+        p = find_tool(name)
+        if p:
+            runtimes[name] = {"path": p}
+    return {"js_runtimes": runtimes} if runtimes else {}
+
+
+def _cookie_db_error(e):
+    return bool(re.search(r"cookie.*(database|DPAPI|decrypt)|(could not|failed to) (copy|decrypt)", str(e), re.I))
+
+
+def ytdlp_auth(headers=None):
     """Options > "Use my browser's login": yt-dlp reads that browser's cookies (or a cookies.txt file), so a site that asks
-    to "sign in to prove you're not a robot" sees the user's own account. Firefox works reliably; Chrome, Edge and Brave
-    lock their cookie file while open and encrypt it in ways that sometimes can't be read."""
+    to "sign in to prove you're not a robot" sees the user's own account. When the browser extension already passed a
+    live Cookie header from the open tab, prefer it over cookiesfrombrowser so Chrome/Edge/Brave's locked SQLite file
+    never crashes the lookup."""
     s = settings()
     if s.get("cookies_file") and os.path.isfile(s["cookies_file"]):
         return {"cookiefile": s["cookies_file"]}
+    if headers and any(k.lower() == "cookie" and str(v).strip() for k, v in headers.items()):
+        return {}
     if s.get("cookies_browser") in COOKIE_BROWSERS:
         return {"cookiesfrombrowser": (s["cookies_browser"],)}
     return {}
+
+
+def ytdlp_opts(base, headers=None):
+    return {**ytdlp_js_runtimes(), **ytdlp_auth(headers), **base}
 
 
 def friendly_error(e):
@@ -579,12 +603,15 @@ def friendly_error(e):
     if re.search(r"\bDRM\b", text):  # encrypted streams (Widevine, FairPlay ...): FastDL doesn't get around DRM
         return ("This video is protected by DRM, so FastDL can't download it. Many services offer an official "
                 "offline option in their own app.")
+    if "confirm your age" in text.lower():
+        return ("This video is age-restricted by YouTube. Click FastDL's Download button directly on the YouTube page "
+                "in your browser (while signed in), or pick Firefox / a cookies.txt file in Settings → Network.")
     if "confirm you" in text and "bot" in text or "Sign in to confirm" in text:
-        return ("The site wants you to sign in to prove you're not a robot. In Options, choose "
-                "\"Use my browser's login\" (Firefox works best), then try again.")
-    if re.search(r"cookie.*(database|DPAPI|decrypt)|(could not|failed to) (copy|decrypt)", text, re.I):
-        return ("FastDL couldn't read your browser's login. Close that browser and try again, pick Firefox in Options, "
-                "or give Options a cookies.txt file.")
+        return ("The site wants you to sign in to prove you're not a robot. Click FastDL's Download button on the "
+                "video's browser tab, or choose Firefox / a cookies.txt file in Settings → Network.")
+    if _cookie_db_error(e):
+        return ("FastDL couldn't read your browser's login. Close that browser and try again, pick Firefox in Settings, "
+                "or give Settings a cookies.txt file.")
     code = getattr(e, "code", None)
     if not isinstance(code, int):  # yt-dlp reports it as text: "Unable to download webpage: HTTP Error 403: Forbidden"
         m = re.search(r"HTTP Error (\d{3})", text)
@@ -832,7 +859,7 @@ class Download:
     def _fresh_from_video_site(self):
         try:
             import yt_dlp
-            with yt_dlp.YoutubeDL({"quiet": True, "noplaylist": True, "http_headers": self.given, **ytdlp_auth()}) as ydl:
+            with yt_dlp.YoutubeDL(ytdlp_opts({"quiet": True, "noplaylist": True, "http_headers": self.given}, self.given)) as ydl:
                 info = ydl.extract_info(self.page, download=False)
             for f in sorted(info.get("formats") or [info], key=lambda f: -(f.get("height") or 0)):
                 if f.get("protocol") not in ("http", "https") or not f.get("url"):
@@ -1426,7 +1453,7 @@ class Video(Download):
             "ffmpeg_location": find_tool("ffmpeg"),  # winget's ffmpeg even when PATH lacks it
             # watch?v=X&list=Y means "this video" (IDM does the same); without it a YouTube Mix (list=RD...)
             # is an endless playlist and the download sat at 0 B. Pure playlist links still download all.
-            "noplaylist": True, **ytdlp_auth(),
+            "noplaylist": True, **ytdlp_js_runtimes(), **ytdlp_auth(self.given),
             "concurrent_fragment_downloads": 16,  # HLS/DASH pieces at once (the last ones were crawling in, 8 at a time)
             "continuedl": True, "keep_fragments": False,
             "skip_unavailable_fragments": False,  # a missing scene is an error, not a completed movie
@@ -1467,11 +1494,18 @@ class Video(Download):
                             self._check_space(self.size)
                             self._fast(fmts, out)
                     break
-                except IOError as e:
-                    # YouTube now and then refuses a fresh stream link (403); new links usually work.
-                    # The parts already downloaded are kept and resumed.
-                    INFO_CACHE.pop(self.url, None)  # the kept links may be the stale ones: look the video up again
-                    if attempt or "403" not in str(e) or self.stop.is_set():
+                except Exception as e:
+                    if opts.get("cookiesfrombrowser") and _cookie_db_error(e):
+                        print("browser cookie database locked, retrying without cookiesfrombrowser:", e)
+                        opts = {k: v for k, v in opts.items() if k != "cookiesfrombrowser"}
+                        continue
+                    if isinstance(e, IOError):
+                        # YouTube now and then refuses a fresh stream link (403); new links usually work.
+                        # The parts already downloaded are kept and resumed.
+                        INFO_CACHE.pop(self.url, None)  # the kept links may be the stale ones: look the video up again
+                        if attempt or "403" not in str(e) or self.stop.is_set():
+                            raise
+                    else:
                         raise
             if not self.stop.is_set() and self.dest and os.path.isfile(self.dest):
                 self.size = self.done = os.path.getsize(self.dest)  # the last progress tick can lag the finish
@@ -2025,7 +2059,7 @@ def _formats(url, headers=None, streams=(), title=None):
         if embed:
             try:
                 import yt_dlp
-                with yt_dlp.YoutubeDL({"quiet": True, "noplaylist": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": headers or {}, **ytdlp_auth()}) as ydl:
+                with yt_dlp.YoutubeDL(ytdlp_opts({"quiet": True, "noplaylist": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": headers or {}}, headers)) as ydl:
                     info = extract_keeping(ydl, embed["url"])
                 result["title"] = info.get("title") or result["title"]
                 result["items"] = quality_items(info, probe_sizes=True) + subtitle_items(info)
@@ -2037,7 +2071,7 @@ def _formats(url, headers=None, streams=(), title=None):
             try:
                 import yt_dlp
                 hdr = {k: v for k, v in (headers or {}).items() if k != "Cookie"}  # the page's cookies are not for the CDN
-                with yt_dlp.YoutubeDL({"quiet": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": hdr, **ytdlp_auth()}) as ydl:
+                with yt_dlp.YoutubeDL(ytdlp_opts({"quiet": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": hdr}, hdr)) as ydl:
                     info = extract_keeping(ydl, manifest["url"])
                 found = quality_items(info, probe_sizes=True)
                 if len(found) > 1 or (found and found[0]["format"]):
@@ -2050,22 +2084,34 @@ def _formats(url, headers=None, streams=(), title=None):
         return result
     try:
         import yt_dlp
-        opts = {"quiet": True, "noplaylist": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": headers or {}, **ytdlp_auth()}
-        info = None
-        if site_of(url) in ("youtube.com", "youtu.be"):
-            # The HLS manifest is one more round trip (1-2 s) and adds no quality FastDL would download: direct (http)
-            # formats are what it prefers. Videos that have none (live streams) get the full lookup below.
-            try:
-                with yt_dlp.YoutubeDL({**opts, "extractor_args": {"youtube": {"skip": ["hls"]}}}) as ydl:
-                    info = extract_keeping(ydl, url)
-                if not any(f.get("protocol") in ("http", "https") and f.get("vcodec") not in (None, "none") for f in info.get("formats") or []):
-                    info = None
-            except Exception as e:
-                if not re.search(r"format|live|premiere", str(e), re.I):
-                    raise
-        if info is None:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = extract_keeping(ydl, url)
+        opts = ytdlp_opts({"quiet": True, "noplaylist": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": headers or {}}, headers)
+
+        def run_extract(use_opts):
+            got = None
+            if site_of(url) in ("youtube.com", "youtu.be"):
+                # The HLS manifest is one more round trip (1-2 s) and adds no quality FastDL would download: direct (http)
+                # formats are what it prefers. Videos that have none (live streams) get the full lookup below.
+                try:
+                    with yt_dlp.YoutubeDL({**use_opts, "extractor_args": {"youtube": {"skip": ["hls"]}}}) as ydl:
+                        got = extract_keeping(ydl, url)
+                    if not any(f.get("protocol") in ("http", "https") and f.get("vcodec") not in (None, "none") for f in got.get("formats") or []):
+                        got = None
+                except Exception as e:
+                    if not re.search(r"format|live|premiere", str(e), re.I):
+                        raise
+            if got is None:
+                with yt_dlp.YoutubeDL(use_opts) as ydl:
+                    got = extract_keeping(ydl, url)
+            return got
+
+        try:
+            info = run_extract(opts)
+        except Exception as e:
+            if opts.get("cookiesfrombrowser") and _cookie_db_error(e):
+                print("browser cookie database locked, retrying lookup without cookiesfrombrowser:", e)
+                info = run_extract({k: v for k, v in opts.items() if k != "cookiesfrombrowser"})
+            else:
+                raise
     except Exception as e:
         result["error"] = friendly_error(e)[:300]
         result["items"] = [] if "DRM" in result["error"] else detected_stream_items(streams)
@@ -3208,11 +3254,16 @@ import fastdl_tools  # Playlist inspector, ffmpeg media converter/trimmer, safe 
 
 
 def inspect_playlist(url):
-    yt_opts = ytdlp_auth()
+    yt_opts = {**ytdlp_js_runtimes(), **ytdlp_auth()}
     o = options()
     if o.get("proxy") and o["proxy"].lower() != "none":
         yt_opts["proxy"] = o["proxy"]
-    return fastdl_tools.inspect_playlist(url, ytdl_opts=yt_opts)
+    try:
+        return fastdl_tools.inspect_playlist(url, ytdl_opts=yt_opts)
+    except Exception as e:
+        if yt_opts.get("cookiesfrombrowser") and _cookie_db_error(e):
+            return fastdl_tools.inspect_playlist(url, ytdl_opts={k: v for k, v in yt_opts.items() if k != "cookiesfrombrowser"})
+        raise
 
 
 def queue_playlist(title, entries, folder="", preset="1080p", numbered=True, create_subfolder=True, later=False):

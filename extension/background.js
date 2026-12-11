@@ -37,7 +37,7 @@ async function call(path, body, retry = true) {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-FastDL": await getKey() },
     body: JSON.stringify(body),
-    ...(path === "/formats" ? { signal: AbortSignal.timeout(25000) } : {}),
+    ...(path === "/formats" ? { signal: AbortSignal.timeout(45000) } : {}),
   });
   if (r.status === 403 && retry) { await getKey(true); return call(path, body, false); } // FastDL made a new key
   return { ok: r.ok, ...(await r.json()) };

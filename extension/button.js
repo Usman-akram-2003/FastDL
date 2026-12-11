@@ -115,7 +115,7 @@
     // and an unresponsive background worker, not just the background's fetch.
     return new Promise(resolve => {
       const timer = setTimeout(() => resolve({ ok: true, items: [],
-        error: "FastDL did not return qualities within 30 seconds. Close this menu and click Download this video to retry." }), 30000);
+        error: "FastDL did not return qualities within 50 seconds. Close this menu and click Download this video to retry." }), 50000);
       ext.runtime.sendMessage(msg).then(resolve, () => resolve(false)).finally(() => clearTimeout(timer));
     });
   };
