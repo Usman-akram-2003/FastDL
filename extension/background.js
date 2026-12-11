@@ -104,16 +104,24 @@ ext.webRequest.onHeadersReceived.addListener(d => {
   const mediaType = /^(video|audio)\//i.test(type);
   const isSegment = /mp2t|iso\.segment/i.test(type) || /\.ts($|[?#])/i.test(d.url);
 
+  // Preserve the requesting frame's standard Referer/Origin so embedded HLS/DASH players work with CDN hotlink checks.
+  const init = /^https?:/i.test(d.initiator || "") ? d.initiator : "";
+  const doc = /^https?:/i.test(d.documentUrl || "") ? d.documentUrl : "";
+  let origin = "";
+  try { origin = init ? new URL(init).origin : (doc ? new URL(doc).origin : ""); } catch {}
+  const referer = doc || (origin ? origin + "/" : "");
+  const meta = { ...(referer ? { referer } : {}), ...(origin ? { origin } : {}) };
+
   if (manifest) {
-    remember(d.tabId, { url: d.url, manifest: true, size: 0 });
+    remember(d.tabId, { url: d.url, manifest: true, size: 0, ...meta });
     return;
   }
   if (mediaType || mediaUrl) {
     // Fast detection: accept immediate media chunks (>100KB or video/audio type or total size)
     if (!isSegment && (size > 100000 || mediaType || size === 0)) {
-      remember(d.tabId, { url: d.url, manifest: false, size });
+      remember(d.tabId, { url: d.url, manifest: false, size, ...meta });
     } else if (isSegment && size > 50000) {
-      remember(d.tabId, { url: d.url, manifest: false, size, isSegment: true });
+      remember(d.tabId, { url: d.url, manifest: false, size, isSegment: true, ...meta });
     }
   }
 }, { urls: ["<all_urls>"], types: ["xmlhttprequest", "media", "other"] }, ["responseHeaders"]);
@@ -227,9 +235,10 @@ const HANDLERS = {
     return entry.promise;
   },
   download: (m, tab) => {
-    const extra = { format: m.format, folder: m.folder, filename: m.filename, desc: m.desc, later: m.later };
+    const extra = { format: m.format, folder: m.folder, filename: m.filename, desc: m.desc, later: m.later,
+      ...(m.item?.origin ? { origin: m.item.origin } : {}) };
     const request = /^https?:/.test(m.item?.url || "")
-      ? send(m.item.url, m.pageUrl, m.item.manifest ? "video" : "file", extra)
+      ? send(m.item.url, m.item.referer || m.pageUrl, m.item.manifest ? "video" : "file", extra)
       : grab(tab, m.pageUrl, m.src, extra);
     return request.then(ok => (badge(ok), ok));
   },
@@ -244,7 +253,8 @@ const HANDLERS = {
     let added = 0;
     for (const it of m.items) {
       const target = it.sub_url || it.url;
-      const sourceHeaders = target ? await browserHeaders(target, m.pageUrl) : hdr;
+      const sourceHeaders = target ? await browserHeaders(target, it.referer || m.pageUrl) : hdr;
+      if (it.origin) sourceHeaders.origin = it.origin;
       const r = await api("/downloads", { ...sourceHeaders, url: target || m.pageUrl,
         kind: it.sub_url ? "file" : it.url ? (it.manifest ? "video" : "file") : "page", streams,
         format: it.format, filename: `${m.title}.${it.ext}`, category: /audio only/.test(it.label) ? "Music" : "Video", quiet: true });

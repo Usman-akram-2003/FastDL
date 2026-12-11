@@ -374,8 +374,12 @@ class API(BaseHTTPRequestHandler):
             url = str(body.get("url", "")).strip()
             if not url.startswith(("http://", "https://", "magnet:")):
                 return self.send(400, {"error": "need an http(s) or magnet link"})
-            headers = {h: str(body[k]) for h, k in (("Referer", "referer"), ("Cookie", "cookie"), ("User-Agent", "ua")) if body.get(k)}
-            streams = [{"url": s["url"], "manifest": bool(s.get("manifest")), "isSegment": bool(s.get("isSegment"))} for s in body.get("streams") or []
+            headers = {h: str(body[k]) for h, k in (("Referer", "referer"), ("Origin", "origin"), ("Cookie", "cookie"), ("User-Agent", "ua")) if body.get(k)}
+            streams = [{
+                "url": s["url"], "manifest": bool(s.get("manifest")), "isSegment": bool(s.get("isSegment")),
+                **({"referer": str(s["referer"])} if str(s.get("referer", "")).startswith(("http://", "https://")) else {}),
+                **({"origin": str(s["origin"])} if str(s.get("origin", "")).startswith(("http://", "https://")) else {}),
+            } for s in body.get("streams") or []
                        if isinstance(s, dict) and str(s.get("url", "")).startswith(("http://", "https://"))]
             if p[1] == "formats":
                 return self.send(200, F.formats(url, headers, streams, body.get("title")))

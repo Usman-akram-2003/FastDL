@@ -97,6 +97,44 @@ class VideoFallbackTests(unittest.TestCase):
         ]}
         self.assertEqual({i['format'] for i in fastdl.quality_items(info)}, {'sd', 'hd'})
 
+    def test_embedded_hls_manifest_preserves_stream_referer_origin_and_format(self):
+        manifest = {
+            'url': 'https://cdn.example/hls/master.m3u8',
+            'manifest': True,
+            'referer': 'https://player.example/embed/1',
+            'origin': 'https://player.example',
+        }
+        hls_info = {'title': 'Lecture', 'formats': [
+            {'format_id': 'hls-720', 'height': 720, 'vcodec': 'avc1', 'acodec': 'aac', 'ext': 'mp4', 'protocol': 'm3u8_native'},
+            {'format_id': 'hls-480', 'height': 480, 'vcodec': 'avc1', 'acodec': 'aac', 'ext': 'mp4', 'protocol': 'm3u8_native'},
+        ]}
+        fastdl.FORMATS_CACHE.clear(); fastdl.INFO_CACHE.clear()
+        with patch('yt_dlp.YoutubeDL') as factory, patch.object(fastdl, 'ytdlp_auth', return_value={}), \
+                patch.object(fastdl, 'is_video_site', return_value=False):
+            ex = factory.return_value.__enter__.return_value
+            ex.extract_info.return_value = hls_info
+            ex.process_ie_result.side_effect = lambda raw, download=False: raw
+            res = fastdl.formats('https://outer.example/watch', headers={'Cookie': 'sid=1', 'Referer': 'https://outer.example/watch'}, streams=[manifest])
+            sent_hdrs = factory.call_args.args[0]['http_headers']
+            self.assertEqual(sent_hdrs.get('Referer'), 'https://player.example/embed/1')
+            self.assertEqual(sent_hdrs.get('Origin'), 'https://player.example')
+            self.assertNotIn('Cookie', sent_hdrs)
+            item = res['items'][0]
+            self.assertEqual(item['url'], manifest['url'])
+            self.assertEqual(item['referer'], manifest['referer'])
+            self.assertEqual(item['origin'], manifest['origin'])
+            spec = fastdl.dialog_spec({'url': 'https://outer.example/watch', 'kind': 'page', 'item': item}, {'Cookie': 'sid=1'}, [manifest])
+            self.assertEqual(spec['url'], manifest['url'])
+            self.assertEqual(spec['format'], item['format'])
+            self.assertEqual(spec['headers'].get('Referer'), 'https://player.example/embed/1')
+            self.assertEqual(spec['headers'].get('Origin'), 'https://player.example')
+            self.assertNotIn('Cookie', spec['headers'])
+            dl = fastdl.make('https://outer.example/watch', headers={'Cookie': 'sid=1'}, kind='page', streams=[manifest])
+            self.assertEqual(dl.given.get('Referer'), 'https://player.example/embed/1')
+            self.assertEqual(dl.given.get('Origin'), 'https://player.example')
+            self.assertNotIn('Cookie', dl.given)
+        fastdl.FORMATS_CACHE.clear(); fastdl.INFO_CACHE.clear()
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1954,6 +1954,18 @@ def is_video_site(url):
     return any(ie.suitable(url) for ie in _extractors)
 
 
+def _stream_headers(base_headers, stream):
+    """Build standard CDN request headers for a sniffed stream: strip page cookies, and honor the stream's own
+    requesting frame Referer/Origin when present (needed by embedded HLS/DASH players)."""
+    hdr = {k: v for k, v in (base_headers or {}).items() if k.lower() != "cookie"}
+    if isinstance(stream, dict):
+        if str(stream.get("referer", "")).startswith(("http://", "https://")):
+            hdr["Referer"] = str(stream["referer"])
+        if str(stream.get("origin", "")).startswith(("http://", "https://")):
+            hdr["Origin"] = str(stream["origin"])
+    return hdr
+
+
 def make(url, folder=None, headers=None, kind=None, streams=(), title=None):
     """kind: 'torrent' / 'video' / 'page' from the extension, otherwise guessed from the link.
     'page' = video button: url is the page, streams are what the extension sniffed while it played."""
@@ -1963,8 +1975,8 @@ def make(url, folder=None, headers=None, kind=None, streams=(), title=None):
         s = streams[0]  # extension sends manifests first, then the playing/biggest file
         if is_video_site(s.get("url", "")):
             return Video(s["url"], folder, headers, title=title)
-        headers = {k: v for k, v in (headers or {}).items() if k != "Cookie"}  # page cookies never go to another host
-        return (Video if s["manifest"] else Download)(s["url"], folder, headers, title=title)
+        hdr = _stream_headers(headers, s)
+        return (Video if s["manifest"] else Download)(s["url"], folder, hdr, title=title)
     if kind == "torrent" or url.startswith("magnet:") or urllib.parse.urlparse(url).path.lower().endswith(".torrent"):
         return Torrent(url, folder, headers)
     if kind == "file" or (kind != "video" and looks_like_file(url)):
@@ -1988,8 +2000,13 @@ def detected_stream_items(streams):
     if not sources:
         return [{"format": None, "label": "Best quality", "size": None, "ext": "mp4"}]
     s = next((s for s in sources if s.get("manifest")), sources[0])
-    return [{"format": None, "label": "Detected video stream", "size": s.get("size") or None,
-             "ext": "mp4", "url": s["url"], "manifest": bool(s.get("manifest"))}]
+    item = {"format": None, "label": "Detected video stream", "size": s.get("size") or None,
+            "ext": "mp4", "url": s["url"], "manifest": bool(s.get("manifest"))}
+    if s.get("referer"):
+        item["referer"] = s["referer"]
+    if s.get("origin"):
+        item["origin"] = s["origin"]
+    return [item]
 
 
 INFO_CACHE = {}  # url -> (when, yt-dlp's unprocessed result): the quality menu's extraction, kept for the download that follows
@@ -2070,12 +2087,15 @@ def _formats(url, headers=None, streams=(), title=None):
         if manifest:
             try:
                 import yt_dlp
-                hdr = {k: v for k, v in (headers or {}).items() if k != "Cookie"}  # the page's cookies are not for the CDN
+                hdr = _stream_headers(headers, manifest)
                 with yt_dlp.YoutubeDL(ytdlp_opts({"quiet": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": hdr}, hdr)) as ydl:
                     info = extract_keeping(ydl, manifest["url"])
                 found = quality_items(info, probe_sizes=True)
                 if len(found) > 1 or (found and found[0]["format"]):
-                    result["items"] = found
+                    meta = {"url": manifest["url"], "manifest": True,
+                            **({"referer": manifest["referer"]} if manifest.get("referer") else {}),
+                            **({"origin": manifest["origin"]} if manifest.get("origin") else {})}
+                    result["items"] = [{**it, **meta} for it in found]
                     return result
             except Exception as e:
                 if re.search(r" DRM ", str(e)):
@@ -3141,8 +3161,12 @@ def dialog_spec(body, headers, streams):
         stream_headers = dict(headers)
         if urllib.parse.urlsplit(target).hostname != urllib.parse.urlsplit(url).hostname:
             stream_headers = {k: v for k, v in stream_headers.items() if k.lower() not in ("cookie", "authorization")}
+        if str(item.get("referer", "")).startswith(("http://", "https://")):
+            stream_headers["Referer"] = str(item["referer"])
+        if str(item.get("origin", "")).startswith(("http://", "https://")):
+            stream_headers["Origin"] = str(item["origin"])
         spec.update(url=target, kind="video" if item.get("manifest") else "file", streams=(), headers=stream_headers,
-                    size=item.get("size"), ext=str(item.get("ext") or "mp4"))
+                    format=item.get("format"), size=item.get("size"), ext=str(item.get("ext") or "mp4"))
         name = f"{clean(body.get('title') or 'video')}.{spec['ext']}"
     elif kind == "page":  # a video picked in the quality menu
         spec.update(url=url, format=item.get("format"), size=item.get("size"), ext=str(item.get("ext") or "mp4"))
