@@ -37,9 +37,10 @@ for (const path of [
 let gCap = await (await call("/auth/google-exchange", "GET")).json();
 assert.equal(gCap.enabled, false);
 assert.equal((await call("/auth/google-exchange", "POST", {}, JSON.stringify({ code: "c", code_verifier: "v", redirect_uri: "http://127.0.0.1:9614/auth/callback" }))).status, 503);
-const gEnv = { GOOGLE_CLIENT_SECRET: "test-secret" };
+const gEnv = { GOOGLE_CLIENT_ID: "custom-desktop.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "test-secret" };
 gCap = await (await call("/auth/google-exchange", "GET", {}, undefined, gEnv)).json();
 assert.equal(gCap.enabled, true);
+assert.equal(gCap.client_id, "custom-desktop.apps.googleusercontent.com");
 assert.equal((await call("/auth/google-exchange", "POST", {}, JSON.stringify({ code: "c", code_verifier: "v", redirect_uri: "https://evil.example/cb" }), gEnv)).status, 400);
 r = await call("/auth/google-exchange", "POST", { apikey: "k" }, JSON.stringify({ code: "c", code_verifier: "v", redirect_uri: "http://127.0.0.1:9614/auth/callback", nonce: "n1" }), gEnv);
 assert.equal(r.status, 200);

@@ -34,8 +34,9 @@ export default {
     // Clean Google Sign-In broker for Windows ("Sign in to FastDL" instead of supabase.co):
     // holds GOOGLE_CLIENT_SECRET strictly as an encrypted Cloudflare Worker Secret, never in GitHub or FastDL.exe.
     if (url.pathname === "/auth/google-exchange") {
-      const configured = Boolean(env && env.GOOGLE_CLIENT_SECRET);
-      if (request.method === "GET") return jsonRes({ enabled: configured, client_id: GOOGLE_DESKTOP_CLIENT_ID });
+      const clientId = (env && env.GOOGLE_CLIENT_ID) || GOOGLE_DESKTOP_CLIENT_ID;
+      const configured = Boolean(env && env.GOOGLE_CLIENT_SECRET && clientId);
+      if (request.method === "GET") return jsonRes({ enabled: configured, client_id: clientId });
       if (request.method !== "POST") return new Response("Not found", { status: 404 });
       if (!configured) return jsonRes({ error: "google_exchange_unconfigured" }, 503);
       let body;
@@ -46,7 +47,7 @@ export default {
       }
       const gParams = new URLSearchParams({
         code: String(code),
-        client_id: (env.GOOGLE_CLIENT_ID || GOOGLE_DESKTOP_CLIENT_ID),
+        client_id: clientId,
         client_secret: env.GOOGLE_CLIENT_SECRET,
         redirect_uri: String(redirect_uri),
         grant_type: "authorization_code",
