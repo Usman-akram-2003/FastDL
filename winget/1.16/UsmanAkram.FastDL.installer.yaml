@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
+
+PackageIdentifier: UsmanAkram.FastDL
+PackageVersion: 1.16
+InstallerType: inno
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+ReleaseDate: 2026-12-11
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/Usman-akram-2003/FastDL/releases/download/v1.16/FastDL-Setup.exe
+  InstallerSha256: 28CB17D68CF7577CED4AF5E90897E25934CA6B83B03833D42DED174A2BDFA46C
+ManifestType: installer
+ManifestVersion: 1.12.0

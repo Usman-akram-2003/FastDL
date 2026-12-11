@@ -195,7 +195,7 @@ class API(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "The cookies file wasn't found: give its full path, like C:/Users/you/cookies.txt"})
             new["cookies_browser"], new["cookies_file"] = browser, cfile
             new["skip_types"] = " ".join(re.findall(r"[a-z0-9]{1,8}", str(body.get("skip_types", o["skip_types"])).lower()))
-            for k in ("multilink", "ask_browser", "close_done", "dns_fallback", "scan_done", "sync_enabled"):
+            for k in ("multilink", "ask_browser", "close_done", "dns_fallback", "scan_done", "sync_enabled", "auto_extract", "delete_archive"):
                 new[k] = bool(body.get(k, o[k]))
             theme = str(body.get("theme", o.get("theme", "dark")) or "dark").strip().lower()
             new["theme"] = theme if theme in ("dark", "light", "system") else "dark"
@@ -281,9 +281,61 @@ class API(BaseHTTPRequestHandler):
             d = F.M.add(spec["url"], folder, spec["headers"], spec["kind"], spec["streams"], None, later, F.CONNS,
                       spec["format"], str(body.get("desc") or ""), filename)
             d.category = cat
+            if "auto_extract" in body:
+                d.auto_extract = bool(body["auto_extract"])
+            if body.get("extract_password"):
+                d.extract_password = str(body["extract_password"])[:128]
+            if "delete_archive" in body:
+                d.delete_archive = bool(body["delete_archive"])
             if not later:
                 F.open_progress(d.id)
             return self.send(200, d.info())
+        if p == ["api", "playlist", "inspect"]:
+            try:
+                return self.send(200, F.inspect_playlist(body.get("url")))
+            except Exception as e:
+                return self.send(400, {"error": F.friendly_error(e)})
+        if p == ["api", "playlist", "download"]:
+            try:
+                return self.send(200, F.queue_playlist(
+                    body.get("title") or "Playlist",
+                    body.get("entries") or [],
+                    body.get("folder") or "",
+                    body.get("preset") or "1080p",
+                    body.get("numbered", True),
+                    body.get("create_subfolder", True),
+                    body.get("later", False),
+                ))
+            except Exception as e:
+                return self.send(400, {"error": str(e)})
+        if p == ["api", "media", "probe"]:
+            try:
+                return self.send(200, F.probe_download_media(str(body.get("id") or "")))
+            except Exception as e:
+                return self.send(400, {"error": str(e)})
+        if p == ["api", "media", "convert"]:
+            try:
+                return self.send(200, F.convert_download_media(
+                    str(body.get("id") or ""),
+                    body.get("preset") or "mp3",
+                    body.get("start"),
+                    body.get("end"),
+                    body.get("bitrate") or "320k",
+                    body.get("fast_copy", True),
+                ))
+            except Exception as e:
+                return self.send(400, {"error": str(e)})
+        if len(p) == 4 and p[:2] == ["api", "downloads"] and p[3] == "extract" and F.M.contains(p[2]):
+            try:
+                return self.send(200, F.extract_download_archive(p[2], body.get("password"), body.get("delete_after", False)))
+            except Exception as e:
+                return self.send(400, {"error": str(e)})
+        if len(p) == 4 and p[:2] == ["api", "downloads"] and p[3] == "open_extracted" and F.M.contains(p[2]):
+            d = F.M.get(p[2])
+            folder = getattr(d, "extracted_to", None) if d else None
+            if folder and os.path.isdir(folder) and hasattr(os, "startfile"):
+                os.startfile(folder)
+            return self.send(200, {"ok": bool(folder)})
         if p == ["api", "grab"]:  # site grabber: list the files a page links to
             url = str(body.get("url", "")).strip()
             if not url.startswith(("http://", "https://")):

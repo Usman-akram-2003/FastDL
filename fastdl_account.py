@@ -65,6 +65,7 @@ class Account:
         self.port, self.version = port, version
         self.lock = threading.RLock()
         self.verifier, self.pending_at = None, 0.0
+        self.google_nonce, self.google_direct = None, False
         self.checked_at = 0.0  # last check-in attempt
         self.s = self._load()
 
@@ -181,13 +182,50 @@ class Account:
         self._save()
         return got["access_token"]
 
+    def _google_broker_client_id(self):
+        """Ask the relay whether clean Google Sign-In ('Sign in to FastDL') is configured on Cloudflare Workers.
+        Returns the Desktop client_id if enabled, else None (falls back cleanly to Supabase PKCE)."""
+        if not RELAY_URL:
+            return None
+        try:
+            req = urllib.request.Request(
+                RELAY_URL.rstrip("/") + "/auth/google-exchange",
+                method="GET",
+                headers={"User-Agent": f"FastDL/{self.version} (Windows)"},
+            )
+            with urllib.request.urlopen(req, timeout=4) as r:
+                data = json.loads(r.read() or b"{}")
+            if isinstance(data, dict) and data.get("enabled") and data.get("client_id"):
+                return str(data["client_id"])
+        except Exception:
+            pass
+        return None
+
     def sign_in_url(self):
-        """The Google sign-in page to open in the browser."""
+        """The Google sign-in page to open in the browser. Uses direct Google Desktop OAuth via the relay broker
+        when enabled (clean 'Sign in to FastDL' screen + works where supabase.co is blocked), otherwise Supabase PKCE."""
+        client_id = self._google_broker_client_id()
+        redirect = f"http://127.0.0.1:{self.port}/auth/callback"
         with self.lock:
             self.verifier, self.pending_at = secrets.token_urlsafe(48), time.time()
             challenge = base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).rstrip(b"=").decode()
+            if client_id:
+                raw_nonce = secrets.token_urlsafe(32)
+                hashed_nonce = hashlib.sha256(raw_nonce.encode()).hexdigest()
+                self.google_nonce, self.google_direct = raw_nonce, True
+                return "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
+                    "client_id": client_id,
+                    "redirect_uri": redirect,
+                    "response_type": "code",
+                    "scope": "openid email profile",
+                    "code_challenge": challenge,
+                    "code_challenge_method": "S256",
+                    "nonce": hashed_nonce,
+                    "prompt": "select_account",
+                })
+            self.google_nonce, self.google_direct = None, False
         return SUPABASE_URL.rstrip("/") + "/auth/v1/authorize?" + urllib.parse.urlencode({
-            "provider": "google", "redirect_to": f"http://127.0.0.1:{self.port}/auth/callback",
+            "provider": "google", "redirect_to": redirect,
             "code_challenge": challenge, "code_challenge_method": "s256"})
 
     def finish(self, code):
@@ -196,9 +234,28 @@ class Account:
             if not self.verifier or time.time() - self.pending_at > PENDING:
                 return "This sign-in has expired. Start again from FastDL."
             verifier, self.verifier = self.verifier, None
+            direct, nonce = self.google_direct, self.google_nonce
+            self.google_direct, self.google_nonce = False, None
             try:
-                access = self._tokens("pkce", {"auth_code": code, "code_verifier": verifier})
-            except SignedOut:
+                if direct:
+                    got = self._call("/auth/google-exchange", {
+                        "code": code,
+                        "code_verifier": verifier,
+                        "redirect_uri": f"http://127.0.0.1:{self.port}/auth/callback",
+                        "nonce": nonce,
+                    })
+                    self._keep(got["refresh_token"])
+                    self._keep_secret("access", got["access_token"])
+                    self.s["access_exp"] = time.time() + max(0, int(got.get("expires_in") or 3600))
+                    user = got.get("user") or {}
+                    meta = user.get("user_metadata") or {}
+                    self.s["email"] = user.get("email") or self.s.get("email")
+                    self.s["name"] = meta.get("full_name") or meta.get("name") or self.s.get("name")
+                    self._save()
+                    access = got["access_token"]
+                else:
+                    access = self._tokens("pkce", {"auth_code": code, "code_verifier": verifier})
+            except (SignedOut, urllib.error.HTTPError):
                 return "Google sign-in didn't complete. Start again from FastDL."
             except OSError:
                 return "Couldn't reach FastDL's sign-in server. Check your connection and try again."

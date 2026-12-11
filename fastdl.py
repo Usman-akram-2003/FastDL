@@ -134,7 +134,7 @@ def app_url(query=""):
     return f"http://127.0.0.1:{PORT}/{query}#t={TOKEN}"
 
 
-APP_VERSION = "1.15"  # bump for every release: build.py stamps it into the installer and latest.json
+APP_VERSION = "1.16"  # bump for every release: build.py stamps it into the installer and latest.json
 # where latest.json is published (Options can override): always the newest GitHub release
 UPDATE_URL = "https://github.com/Usman-akram-2003/FastDL/releases/latest/download/latest.json"
 CONNS = 8             # max connections per file (IDM's default; some servers ban more)
@@ -729,6 +729,10 @@ class Download:
             "scheduled": self.scheduled, "mirrors": len(self.mirrors), "category": self.category,
             "files": list(getattr(self, "files", ())), "selected": getattr(self, "selected", None),
             "checksum": self.checksum, "verified": self.verified,
+            "extracted_to": getattr(self, "extracted_to", None),
+            "extract_error": getattr(self, "extract_error", None),
+            "is_media": fastdl_tools.is_media_file(self.dest or self.name),
+            "is_archive": fastdl_tools.is_archive(self.dest or self.name),
         }
 
     def run(self):
@@ -2295,6 +2299,44 @@ class Manager:
                     d.status, d.error = "error", "Windows Defender found a threat in this file and removed it."
                     notify("Threat found and removed", d.name or d.url)
                 else:
+                    if getattr(d, "post_convert", None) == "mp3" and d.dest and os.path.isfile(d.dest):
+                        try:
+                            ff = find_tool("ffmpeg")
+                            if ff:
+                                d.phase = "Converting to MP3..."
+                                res = fastdl_tools.convert_media(d.dest, ff, preset="mp3", bitrate="320k")
+                                old_dest = d.dest
+                                d.dest, d.name, d.size = res["output"], res["name"], res["size"]
+                                d.done = res["size"]
+                                d.phase = ""
+                                if old_dest != d.dest and os.path.isfile(old_dest):
+                                    try:
+                                        os.remove(old_dest)
+                                    except OSError:
+                                        pass
+                        except Exception as ce:
+                            d.phase = ""
+                            print("post-convert mp3 failed:", ce)
+                    want_ext = getattr(d, "auto_extract", None)
+                    if want_ext is None:
+                        want_ext = bool(options().get("auto_extract"))
+                    if want_ext and d.dest and fastdl_tools.is_archive(d.dest):
+                        try:
+                            d.phase = "Extracting archive..."
+                            del_arc = getattr(d, "delete_archive", None)
+                            if del_arc is None:
+                                del_arc = bool(options().get("delete_archive"))
+                            res = fastdl_tools.extract_archive(
+                                d.dest, password=getattr(d, "extract_password", None), delete_after=bool(del_arc),
+                            )
+                            d.extracted_to = res["folder"]
+                            d.extract_error = None
+                            d.phase = f"Extracted {res['files']} file{'s' if res['files'] != 1 else ''}"
+                            notify("Archive extracted", f"{d.name} → {os.path.basename(res['folder'])} ({res['files']} files)")
+                        except Exception as ee:
+                            d.extract_error = str(ee)
+                            d.phase = ""
+                            print("auto-extract failed:", ee)
                     self.finished(d)
         except Exception as e:  # e.g. antivirus holding the new file while it is checksummed: never stall the queue over it
             print("after-download step failed:", e)
@@ -2450,7 +2492,8 @@ M = Manager()
 OPTIONS_DEFAULT = {"conns": 8, "max_active": 3, "folder": "", "global_limit": 0, "multilink": True,
                    "ask_browser": True, "skip_smaller_mb": 0, "skip_types": "jpg jpeg png gif webp svg ico bmp",
                    "close_done": True, "dns_fallback": True, "proxy": "", "cookies_browser": "", "cookies_file": "",
-                   "scan_done": False, "theme": "dark", "sync_enabled": True}
+                   "scan_done": False, "theme": "dark", "sync_enabled": True,
+                   "auto_extract": False, "delete_archive": False}
 
 
 def options():
@@ -3076,6 +3119,78 @@ def quit_app():
 
 
 _UI_BYTES, _LOGO_BYTES = None, None
+
+
+import fastdl_tools  # Playlist inspector, ffmpeg media converter/trimmer, safe archive extractor
+
+
+def inspect_playlist(url):
+    yt_opts = ytdlp_auth()
+    o = options()
+    if o.get("proxy") and o["proxy"].lower() != "none":
+        yt_opts["proxy"] = o["proxy"]
+    return fastdl_tools.inspect_playlist(url, ytdl_opts=yt_opts)
+
+
+def queue_playlist(title, entries, folder="", preset="1080p", numbered=True, create_subfolder=True, later=False):
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("Select at least one video from the playlist.")
+    spec = fastdl_tools.PLAYLIST_PRESETS.get(str(preset or "1080p").lower()) or fastdl_tools.PLAYLIST_PRESETS["1080p"]
+    base_folder = str(folder or "").strip() or cat_folder("Music" if spec.get("audio") else "Video")
+    if folder_error(base_folder):
+        raise ValueError(folder_error(base_folder))
+    target_folder = os.path.join(base_folder, fastdl_tools.sanitize_filename(title, fallback="Playlist", maxlen=80)) if create_subfolder else base_folder
+    os.makedirs(target_folder, exist_ok=True)
+    total = len(entries)
+    added = []
+    for pos, item in enumerate(entries[:500], 1):
+        if not isinstance(item, dict):
+            continue
+        u = str(item.get("url") or "").strip()
+        if not u.lower().startswith(("http://", "https://")):
+            continue
+        idx = int(item.get("index") or pos)
+        fname = fastdl_tools.playlist_item_filename(idx, max(total, idx), item.get("title") or f"Video {idx}", numbered=bool(numbered))
+        d = M.add(u, target_folder, {}, "video", None, fname, bool(later), CONNS, spec["format"], "", fname)
+        d.category = "Music" if spec.get("audio") else "Video"
+        if spec.get("convert"):
+            d.post_convert = spec["convert"]
+        added.append(d.info())
+    if not added:
+        raise ValueError("No valid video URLs in selection.")
+    return {"added": len(added), "folder": target_folder, "items": added}
+
+
+def probe_download_media(did):
+    d = M.get(did)
+    if not d or d.status != "done" or not d.dest or not os.path.isfile(d.dest):
+        raise ValueError("Finished file not found on disk.")
+    ff = find_tool("ffmpeg")
+    if not ff:
+        raise ValueError("ffmpeg is not installed yet.")
+    return {**fastdl_tools.probe_media(d.dest, ff), "id": d.id}
+
+
+def convert_download_media(did, preset="mp3", start=None, end=None, bitrate="320k", fast_copy=True):
+    d = M.get(did)
+    if not d or d.status != "done" or not d.dest or not os.path.isfile(d.dest):
+        raise ValueError("Finished file not found on disk.")
+    ff = find_tool("ffmpeg")
+    if not ff:
+        raise ValueError("ffmpeg is not installed yet.")
+    return fastdl_tools.convert_media(d.dest, ff, preset=preset, start=start, end=end, bitrate=bitrate, fast_copy=bool(fast_copy))
+
+
+def extract_download_archive(did, password=None, delete_after=False):
+    d = M.get(did)
+    if not d or d.status != "done" or not d.dest or not os.path.isfile(d.dest):
+        raise ValueError("Finished archive file not found on disk.")
+    res = fastdl_tools.extract_archive(d.dest, password=password, delete_after=bool(delete_after))
+    d.extracted_to = res["folder"]
+    d.extract_error = None
+    d.phase = f"Extracted {res['files']} file{'s' if res['files'] != 1 else ''}"
+    M.dirty = True
+    return res
 
 
 import fastdl_account  # Google sign-in (Supabase): required once fastdl_account.SUPABASE_URL is set

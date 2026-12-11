@@ -445,6 +445,57 @@
   .cmd-chip .ok { color: var(--ok); font-weight: 600; }
   .cmd-chip .wait { color: var(--warn); font-weight: 600; }
   .cmd-chip .err { color: var(--err); font-weight: 600; }
+
+  /* Section 2 Power Tool Modals: Playlist Batch Downloader, Media Converter/Trimmer, Extract Archive */
+  #plDlg { width: min(740px, calc(100vw - 24px)); }
+  #convDlg { width: min(590px, calc(100vw - 24px)); }
+  #extDlg { width: min(460px, calc(100vw - 24px)); }
+  .pt-hero {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 12px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line);
+  }
+  .pt-hero b { display: block; font-size: 13px; color: var(--fg); }
+  .pt-hero small { display: block; font-size: 11px; color: var(--muted); }
+  .pt-inline { display: flex; align-items: center; gap: 8px; }
+  .pt-inline input { flex: 1; min-width: 0; }
+  .pt-chks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+  .chk[hidden], .field[hidden], #plResult[hidden] { display: none !important; }
+  .pt-badge {
+    font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+    padding: 2px 7px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); flex: none;
+  }
+  .pt-badge.ok { background: var(--ok-soft); color: var(--ok); }
+  .pl-list { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+  .pl-row {
+    display: grid; grid-template-columns: 20px 34px minmax(0, 1fr) 56px; gap: 8px; align-items: center;
+    padding: 7px 10px; border-bottom: 1px solid var(--line2); cursor: pointer; font-variant-numeric: tabular-nums;
+  }
+  .pl-row:hover { background: var(--hover); }
+  .pl-row .pidx { font-size: 11px; font-weight: 700; color: var(--muted); }
+  .pl-row .ptitle { font-size: 12px; font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pl-row .pdur { font-size: 11px; color: var(--muted); text-align: right; }
+  .conv-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .conv-p {
+    padding: 9px 7px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+    text-align: center; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+  }
+  .conv-p:hover { border-color: var(--accent); }
+  .conv-p.on { border-color: var(--accent); background: var(--accent-soft); }
+  .conv-p b { font-size: 12px; color: var(--fg); }
+  .conv-p.on b { color: var(--accent); }
+  .conv-p small { font-size: 10px; color: var(--muted); }
+  .conv-trim {
+    padding: 10px 12px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .conv-tgrid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .conv-out {
+    padding: 7px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line);
+    font-size: 11.5px; color: var(--fg2); display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .dfi-extbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line2); font-size: 12px; }
+  .dfi-extbar[hidden] { display: none; }
+  .dfi-extbar input[type="password"] { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--fg); font-size: 11.5px; outline: 0; }
   .quick-go {
     height: 32px;
     padding: 0 13px;
@@ -958,54 +1009,129 @@
   .updnote { color: #dbeafe; font-weight: 600; }
   .powerbtn { padding: 1px 9px; border: 1px solid #ffaba8; border-radius: 99px; background: #a40e26; color: #fff; font-size: 11px; cursor: pointer; font-weight: 600; }
 
-  /* Dialogs & Sign-in */
+  /* Dialogs & Sign-in — unified carbon-slate Dark & daylight Light design */
   dialog {
-    width: min(560px, calc(100vw - 32px));
+    width: min(580px, calc(100vw - 32px));
     padding: 0;
     border: 1px solid var(--line);
-    border-radius: 11px;
+    border-radius: 13px;
     box-shadow: var(--shadow);
     color: var(--fg);
-    background: var(--win);
+    background: var(--surface);
+    overflow: hidden;
   }
-  dialog::backdrop { background: rgba(5, 8, 14, .58); backdrop-filter: blur(4px); }
-  dialog h2 { margin: 0; padding: 12px 18px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+  dialog::backdrop { background: rgba(5, 8, 14, .62); backdrop-filter: blur(5px); }
+  dialog h2 {
+    margin: 0; padding: 13px 18px; font-size: 14px; font-weight: 700; letter-spacing: -.01em;
+    border-bottom: 1px solid var(--line); background: var(--surface-2);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .dtag {
+    font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+    padding: 2px 7px; border-radius: 5px; background: var(--accent-soft); color: var(--accent);
+  }
+  .dtag.ok { background: var(--ok-soft); color: var(--ok); }
   .dbody { padding: 16px 18px; display: flex; flex-direction: column; gap: 13px; max-height: calc(100vh - 150px); overflow-y: auto; }
   .field { display: flex; flex-direction: column; gap: 5px; }
-  .field > span, .field > label { color: var(--muted); font-size: 12px; }
-  .field textarea { padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); font: inherit; font-size: 12px; resize: vertical; }
-  .field textarea:focus { outline: 0; border-color: var(--accent); }
+  .field > span, .field > label { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .field textarea { padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; font-size: 12px; resize: vertical; }
+  .field textarea:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .field[hidden] { display: none; }
-  .optsec { margin: 0; padding: 10px 14px 12px; border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 10px; background: var(--surface-2); }
-  .optsec legend { padding: 0 5px; font-weight: 600; color: var(--fg); }
   .field .row { display: flex; gap: 6px; height: auto; padding: 0; border: 0; background: none; cursor: default; }
   .field .row:hover { background: none; }
   .field .row input { flex: 1; }
   .field select, .field input {
-    height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px;
-    outline: 0; background: var(--surface); color: var(--fg); font: inherit;
+    height: 34px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px;
+    outline: 0; background: var(--bg); color: var(--fg); font: inherit;
   }
   .field input:focus, .field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .field input[readonly] { background: var(--surface-2); color: var(--muted); }
-  .delname { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .delname { margin: 0; font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); }
   .row2b { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .row2 { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; }
-  .days { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
-  .days legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
-  #schInfo { margin: 0; font-size: 12px; }
+  .row2 { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 12px; }
+
+  /* 2-pane Settings dialog */
+  #opt { width: min(780px, calc(100vw - 28px)); }
+  #opt form { display: flex; flex-direction: column; max-height: min(590px, calc(100vh - 36px)); }
+  .set-split { flex: 1; min-height: 0; display: grid; grid-template-columns: 190px 1fr; overflow: hidden; }
+  .set-nav {
+    background: var(--bg); border-right: 1px solid var(--line); padding: 12px 9px;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .snav {
+    height: 34px; padding: 0 11px; border: 0; border-radius: 8px; background: none; color: var(--fg2);
+    font: inherit; font-size: 12.5px; font-weight: 500; text-align: left; cursor: pointer;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .snav:hover { background: var(--hover); color: var(--fg); }
+  .snav.on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  .snav[hidden] { display: none; }
+  .set-panels { padding: 15px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .spanel { display: flex; flex-direction: column; gap: 12px; }
+  .spanel[hidden] { display: none !important; }
+  .scard {
+    padding: 12px 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 11px;
+  }
+  .slbl { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .seg-ctrl {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px;
+    border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line);
+  }
+  .seg-ctrl button {
+    height: 30px; border: 0; border-radius: 6px; background: none; color: var(--muted);
+    font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .seg-ctrl button:hover { color: var(--fg); }
+  .seg-ctrl button.on { background: var(--accent); color: #fff; }
+  .sw-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; }
+  .sw-item > div b { display: block; font-size: 12.5px; font-weight: 600; color: var(--fg); }
+  .sw-item > div small { display: block; font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .sw-chk {
+    appearance: none; -webkit-appearance: none; position: relative; flex: none;
+    width: 36px; height: 20px; border-radius: 99px; background: var(--surface-3); border: 1px solid var(--line);
+    cursor: pointer; transition: background .16s, border-color .16s;
+  }
+  .sw-chk::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+    background: var(--fg2); transition: transform .16s, background .16s;
+  }
+  .sw-chk:checked { background: var(--accent); border-color: var(--accent); }
+  .sw-chk:checked::after { transform: translateX(16px); background: #fff; }
+
+  /* Scheduler 7-day pill selector */
+  .days { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .days legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+  .day-pill {
+    position: relative; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg);
+    display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--muted); cursor: pointer;
+    user-select: none; transition: border-color .14s, background .14s, color .14s;
+  }
+  .day-pill input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .day-pill:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .sch-banner { padding: 10px 12px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12px; color: var(--fg2); margin: 0; }
+
+  /* Add URL / Grabber / Batch polish */
+  #dlg { width: min(600px, calc(100vw - 28px)); }
+  #grab { width: min(680px, calc(100vw - 28px)); }
+  #multi { width: min(620px, calc(100vw - 28px)); }
   .dfoot .btn:disabled { opacity: .45; }
-  .torrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: -2px; }
-  .torrow .btn { height: 30px; }
-  .torrow .muted { font-size: 12px; }
-  .detect { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); }
+  .torrow { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: -2px; }
+  .torrow .btn { height: 29px; padding: 0 11px; font-size: 11.5px; background: var(--surface-2); }
+  .torrow .muted { font-size: 11.5px; }
+  .detect { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 9px; background: var(--accent-soft); }
   .detect[hidden] { display: none; }
-  .detect b { display: block; }
+  .detect b { display: block; color: var(--fg); }
   .detect small { color: var(--muted); }
+  .adv-box { border: 1px solid var(--line); border-radius: 9px; background: var(--bg); padding: 9px 12px; }
+  .adv-box summary { cursor: pointer; font-size: 11.5px; font-weight: 700; color: var(--fg2); list-style: none; display: flex; justify-content: space-between; align-items: center; }
+  .adv-box summary::-webkit-details-marker { display: none; }
+  .adv-box[open] summary { margin-bottom: 10px; }
   .derr { color: var(--err); min-height: 1em; font-size: 12px; }
-  .dfoot { display: flex; justify-content: flex-end; gap: 8px; padding: 11px 18px; border-top: 1px solid var(--line); background: var(--surface-2); }
+  .dfoot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 11px 18px; border-top: 1px solid var(--line); background: var(--surface-2); }
   .btn {
-    height: 34px; padding: 0 13px; border: 1px solid var(--line); border-radius: 7px;
-    background: var(--surface); color: var(--fg); cursor: pointer; font-weight: 500;
+    height: 33px; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--surface); color: var(--fg); cursor: pointer; font-weight: 600; font-size: 12px;
   }
   .btn:hover:not(:disabled) { background: var(--surface-3); }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
@@ -1252,6 +1378,7 @@
     <button class="tb danger" id="bDelete" title="Remove from list (Del)"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Delete</button>
     <button class="tb" id="bClear"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>Clear Done</button>
     <button class="tb" id="bGrab" title="List the files a web page links to (pdf, zip, images ...) and download the ones you pick"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14l3 3 5-6"/></svg>Grabber</button>
+    <button class="tb" id="bPlaylist" title="Download an entire YouTube / SoundCloud / TikTok playlist or channel"><svg viewBox="0 0 24 24"><path d="M4 6h12M4 11h12M4 16h8M17 13l5 3-5 3z"/></svg>Playlist</button>
     <div class="sep"></div>
     <button class="tb" id="bSched" title="Set when scheduled downloads start and stop"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M5 3L2 6M19 3l3 3"/></svg>Scheduler</button>
     <button class="tb" id="bSchedOne" title="Add the selected download to the schedule, or take it out"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/></svg><span id="bSchedOneLbl">Schedule</span></button>
@@ -1331,6 +1458,8 @@
           <button type="button" class="itab" data-dtab="mirrors">Mirrors &amp; Checksum</button>
           <div class="insp-meta">
             <span class="insp-badge" id="inspFileBadge"></span>
+            <button type="button" class="mini-btn" id="btnInspConvert" title="Extract MP3, Convert MP4, or Trim Clip (ffmpeg)" hidden>Convert / Trim</button>
+            <button type="button" class="mini-btn" id="btnInspExtract" title="Extract archive (.zip / .7z / .rar / .tar.gz)" hidden>Extract</button>
             <button type="button" class="mini-btn" id="btnInspPop" title="Open standalone progress window" hidden>Pop out ↗</button>
             <button type="button" class="mini-btn" id="btnToggleInsp">▾ Hide panel</button>
           </div>
@@ -1387,6 +1516,10 @@
     <div class="dfi-rembar">
       <label class="chk"><input type="checkbox" id="dfiRemember"><span>Remember folder for "<span id="dfiCatName"></span>"</span></label>
       <input id="dfiCatPath" readonly aria-label="Saved path for this category">
+    </div>
+    <div class="dfi-extbar" id="dfiExtBar" hidden>
+      <label class="chk"><input type="checkbox" id="dfiAutoExt"><span>Auto-extract archive when finished</span></label>
+      <input type="password" id="dfiExtPwd" placeholder="Password (optional)" autocomplete="off">
     </div>
   </div>
 
@@ -1495,84 +1628,137 @@
 
 <dialog id="opt" aria-labelledby="optTitle">
   <form method="dialog" id="optForm">
-    <h2 id="optTitle">Settings</h2>
-    <div class="dbody">
-      <fieldset class="optsec">
-        <legend>Appearance</legend>
-        <label class="field"><span>Theme</span>
-          <select id="oTheme">
-            <option value="dark">Dark (Default)</option>
-            <option value="light">Light</option>
-            <option value="system">Follow Windows theme</option>
-          </select>
-        </label>
-      </fieldset>
-      <fieldset class="optsec">
-        <legend>Downloads</legend>
-        <div class="row2b">
-          <label class="field"><span>Connections per download</span>
-            <select id="oConns"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option></select></label>
-          <label class="field"><span>Downloads at the same time</span><input type="number" id="oActive" min="1" max="10"></label>
-        </div>
-        <div class="field"><label for="oFolder">Default download folder (empty = your Downloads folder)</label>
-          <div class="row"><input id="oFolder" spellcheck="false"><button type="button" class="btn sq" id="oBrowse" aria-label="Choose folder">...</button></div></div>
-        <label class="field"><span>Global speed limit for all downloads together, in KB/s (0 = no limit)</span>
-          <input type="number" id="oLimit" min="0" step="50"></label>
-        <label class="field"><span>Proxy (empty = Windows' settings, none = no proxy, or http://host:port, http://user:pass@host:port)</span>
-          <input id="oProxy" spellcheck="false" autocomplete="off" placeholder="empty: use Windows' proxy settings"></label>
-        <div class="field"><label for="oCookieBrowser">Video sites: use my browser's login (fixes "sign in to confirm you're not a robot")</label>
-          <div class="row"><select id="oCookieBrowser"><option value="">Don't use my browser's login</option><option value="firefox">Firefox (works best)</option><option value="chrome">Chrome</option><option value="edge">Edge</option><option value="brave">Brave</option></select>
-          <input id="oCookieFile" spellcheck="false" autocomplete="off" placeholder="or a cookies.txt file (full path)" aria-label="cookies.txt file"></div>
-          <small class="muted">Close Chrome, Edge or Brave first: they lock their cookies while they are open.</small></div>
-        <label class="chk"><input type="checkbox" id="oMulti"> Use all internet connections at once (Wi-Fi + Ethernet + phone tethering)</label>
-        <label class="chk"><input type="checkbox" id="oDns"> If Windows' DNS fails or is slow, ask a public DNS (Cloudflare, Google) over HTTPS. Only the site name is sent.</label>
-        <label class="chk"><input type="checkbox" id="oAuto"> Start FastDL with Windows</label>
-        <label class="chk"><input type="checkbox" id="oCloseDone"> Close a download's window 10 seconds after it finishes</label>
-        <label class="chk"><input type="checkbox" id="oScan"> Scan finished downloads with Windows Defender (a file it flags is removed, never opened)</label>
-      </fieldset>
-      <fieldset class="optsec">
-        <legend>Browser downloads</legend>
-        <label class="chk"><input type="checkbox" id="oAsk"> Show the Download File Info window before downloading</label>
-        <div class="row2b">
-          <label class="field"><span>Leave to the browser: files smaller than (MB, 0 = take all)</span><input type="number" id="oSkipMb" min="0" step="0.5"></label>
-          <label class="field"><span>Leave to the browser: these file types</span><input id="oSkipTypes" spellcheck="false"></label>
-        </div>
-      </fieldset>
-      <fieldset class="optsec" id="oAccountSec" hidden>
-        <legend>Account &amp; Cloud Sync</legend>
-        <div class="field"><label for="oSignOut"><span id="oAccount"></span></label>
-          <div class="row"><button type="button" class="btn" id="oSignOut">Sign out</button> <button type="button" class="btn" id="oDelete" style="color:var(--err)">Delete my account</button></div></div>
-        <label class="chk"><input type="checkbox" id="oSync"> Sync portable settings and download history across my devices</label>
-        <small class="muted">Folders, browser cookies, proxy passwords, and local files never leave this PC.</small>
-        <div class="field">
-          <div class="row">
-            <button type="button" class="btn" id="oSyncNow">Sync now</button>
-            <button type="button" class="btn" id="oSyncClear">Clear cloud history</button>
+    <h2 id="optTitle">Settings <span class="dtag" id="oVerBadge">v1.16</span></h2>
+    <div class="set-split">
+      <div class="set-nav" id="optNav" role="tablist">
+        <button type="button" class="snav on" data-stab="general">General &amp; Theme</button>
+        <button type="button" class="snav" data-stab="downloads">Downloads &amp; Engine</button>
+        <button type="button" class="snav" data-stab="network">Network &amp; Browser</button>
+        <button type="button" class="snav" data-stab="account" id="oAccountTab" hidden>Account &amp; Sync</button>
+        <button type="button" class="snav" data-stab="updates">Updates &amp; About</button>
+        <div class="powered" style="margin-top:auto;padding:8px 6px;justify-content:flex-start;font-size:11px"><span class="avicenna" style="width:20px;height:20px"></span><span><b>Avicenna Stack</b></span></div>
+      </div>
+      <div class="set-panels">
+        <div class="spanel" data-spanel="general">
+          <div class="scard">
+            <div class="slbl">Appearance</div>
+            <div class="seg-ctrl" id="oThemeSeg">
+              <button type="button" data-theme-val="dark" class="on">Dark</button>
+              <button type="button" data-theme-val="light">Light</button>
+              <button type="button" data-theme-val="system">Follow Windows</button>
+            </div>
+            <select id="oTheme" hidden aria-label="Theme">
+              <option value="dark">Dark (Default)</option>
+              <option value="light">Light</option>
+              <option value="system">Follow Windows theme</option>
+            </select>
           </div>
-          <small class="muted" id="oSyncMsg"></small>
+          <div class="scard">
+            <div class="slbl">Behavior &amp; Archives</div>
+            <label class="sw-item"><div><b>Start FastDL with Windows</b><small>Opens quietly into the system tray</small></div><input type="checkbox" class="sw-chk" id="oAuto"></label>
+            <label class="sw-item"><div><b>Close progress window after finish</b><small>Auto-closes 10 seconds after completion</small></div><input type="checkbox" class="sw-chk" id="oCloseDone"></label>
+            <label class="sw-item"><div><b>Auto-extract finished archives</b><small>Unzips .zip, .7z, .rar, .tar.gz safely (Zip-Slip protected)</small></div><input type="checkbox" class="sw-chk" id="oAutoExt"></label>
+            <label class="sw-item"><div><b>Delete archive after extraction</b><small>Removes original archive only after successful extraction</small></div><input type="checkbox" class="sw-chk" id="oDelArc"></label>
+            <label class="sw-item"><div><b>Scan finished files with Windows Defender</b><small>Flags and removes threats before opening</small></div><input type="checkbox" class="sw-chk" id="oScan"></label>
+          </div>
         </div>
-      </fieldset>
-      <fieldset class="optsec">
-        <legend>Updates</legend>
-        <div class="field"><label for="oCheck"><span id="oVersion"></span></label>
-          <div class="row"><button type="button" class="btn" id="oCheck">Check for updates</button></div></div>
-        <small class="muted" id="oUpdMsg"></small>
-      </fieldset>
-      <div class="powered" style="margin-top:14px"><span class="avicenna"></span><span>Powered by <b>Avicenna Stack</b></span></div>
-      <div class="derr" id="optErr"></div>
+
+        <div class="spanel" data-spanel="downloads" hidden>
+          <div class="scard">
+            <div class="slbl">Speed &amp; Connections</div>
+            <div class="row2b">
+              <label class="field"><span>Connections per download</span>
+                <select id="oConns"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option></select></label>
+              <label class="field"><span>Downloads at the same time</span><input type="number" id="oActive" min="1" max="10"></label>
+            </div>
+            <label class="field"><span>Global speed limit in KB/s (0 = unlimited)</span>
+              <input type="number" id="oLimit" min="0" step="50"></label>
+            <label class="sw-item"><div><b>Multi-link bonding</b><small>Use Wi-Fi + Ethernet + phone tethering at once for up to ~2× speed</small></div><input type="checkbox" class="sw-chk" id="oMulti"></label>
+          </div>
+          <div class="scard">
+            <div class="slbl">Storage</div>
+            <div class="field"><label for="oFolder">Default download folder (empty = Downloads)</label>
+              <div class="pt-inline"><input id="oFolder" spellcheck="false"><button type="button" class="btn sq" id="oBrowse" aria-label="Choose folder">...</button></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="spanel" data-spanel="network" hidden>
+          <div class="scard">
+            <div class="slbl">Network &amp; Video Sign-In</div>
+            <label class="field"><span>Proxy (empty = Windows, none = direct, or http://host:port)</span>
+              <input id="oProxy" spellcheck="false" autocomplete="off" placeholder="empty: use Windows' proxy settings"></label>
+            <label class="sw-item"><div><b>Public DNS fallback (Cloudflare / Google)</b><small>Used over HTTPS only if Windows DNS fails or is slow</small></div><input type="checkbox" class="sw-chk" id="oDns"></label>
+            <div class="field"><label for="oCookieBrowser">Video sites: use browser login (fixes sign-in walls)</label>
+              <div class="pt-inline">
+                <select id="oCookieBrowser" style="width:180px;flex:none"><option value="">Don't use browser login</option><option value="firefox">Firefox (best)</option><option value="chrome">Chrome</option><option value="edge">Edge</option><option value="brave">Brave</option></select>
+                <input id="oCookieFile" spellcheck="false" autocomplete="off" placeholder="or cookies.txt full path" aria-label="cookies.txt file">
+              </div>
+              <small class="muted">Close Chrome, Edge or Brave first so their cookie database isn't locked.</small>
+            </div>
+          </div>
+          <div class="scard">
+            <div class="slbl">Browser Extension Downloads</div>
+            <label class="sw-item"><div><b>Show Download File Info dialog</b><small>Confirm folder, category, and filename before starting</small></div><input type="checkbox" class="sw-chk" id="oAsk"></label>
+            <div class="row2b">
+              <label class="field"><span>Skip files smaller than (MB)</span><input type="number" id="oSkipMb" min="0" step="0.5"></label>
+              <label class="field"><span>Skip these file types</span><input id="oSkipTypes" spellcheck="false"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="spanel" data-spanel="account" id="oAccountSec" hidden>
+          <div class="scard">
+            <div class="slbl">Google Account</div>
+            <div class="pt-inline" style="justify-content:space-between">
+              <b id="oAccount" style="font-size:13px"></b>
+              <div class="pt-inline">
+                <button type="button" class="btn" id="oSignOut">Sign out</button>
+                <button type="button" class="btn" id="oDelete" style="color:var(--err)">Delete account</button>
+              </div>
+            </div>
+          </div>
+          <div class="scard">
+            <div class="slbl">Cloud Sync &amp; My Devices</div>
+            <label class="sw-item"><div><b>Sync portable settings &amp; Cloud History</b><small>Folders, browser cookies, proxy passwords, and local files never leave this PC</small></div><input type="checkbox" class="sw-chk" id="oSync"></label>
+            <div class="pt-inline">
+              <button type="button" class="btn primary" id="oSyncNow">Sync now</button>
+              <button type="button" class="btn" id="oSyncClear">Clear cloud history</button>
+            </div>
+            <small class="muted" id="oSyncMsg"></small>
+          </div>
+        </div>
+
+        <div class="spanel" data-spanel="updates" hidden>
+          <div class="scard">
+            <div class="slbl">Software Updates</div>
+            <div class="pt-inline" style="justify-content:space-between">
+              <span id="oVersion" style="font-weight:600"></span>
+              <button type="button" class="btn primary" id="oCheck">Check for updates</button>
+            </div>
+            <small class="muted" id="oUpdMsg"></small>
+          </div>
+          <div class="scard">
+            <div class="slbl">About</div>
+            <div class="powered" style="justify-content:flex-start"><span class="avicenna"></span><span>FastDL · Powered by <b>Avicenna Stack</b></span></div>
+          </div>
+        </div>
+        <div class="derr" id="optErr"></div>
+      </div>
     </div>
     <div class="dfoot">
+      <span class="muted" style="font-size:11.5px;flex:1">Portable settings sync automatically across your devices</span>
       <button class="btn" value="cancel" formnovalidate>Cancel</button>
-      <button class="btn primary" value="save">Save</button>
+      <button class="btn primary" value="save">Save Changes</button>
     </div>
   </form>
 </dialog>
 
 <dialog id="upd" aria-labelledby="updTitle">
   <form method="dialog" id="updForm">
-    <h2 id="updTitle">Update available</h2>
+    <h2 id="updTitle">Update available <span class="dtag ok">New</span></h2>
     <div class="dbody">
-      <p id="updText"></p>
+      <p id="updText" style="margin:0;font-weight:600;font-size:13.5px"></p>
       <small class="muted" id="updNotes"></small>
     </div>
     <div class="dfoot">
@@ -1587,8 +1773,10 @@
     <h2 id="delTitle">Delete download</h2>
     <div class="dbody">
       <p id="delName" class="delname"></p>
-      <label class="chk"><input type="checkbox" id="delFiles"> Also delete the file from disk</label>
-      <small class="muted">Without this, only the list entry goes, and adding the same link again continues where it stopped.</small>
+      <label class="sw-item" style="padding:9px 12px;border-radius:9px;background:var(--bg);border:1px solid var(--line)">
+        <div><b>Also delete the file from disk</b><small>Without this, only the list entry is removed</small></div>
+        <input type="checkbox" class="sw-chk" id="delFiles">
+      </label>
     </div>
     <div class="dfoot">
       <button class="btn" value="cancel">Cancel</button>
@@ -1597,69 +1785,195 @@
   </form>
 </dialog>
 
+<dialog id="plDlg" aria-labelledby="plTitle">
+  <form method="dialog" id="plForm">
+    <h2 id="plTitle">Playlist &amp; Channel Batch Downloader</h2>
+    <div class="dbody">
+      <div class="field"><label for="plUrl">Playlist or channel link (YouTube, SoundCloud, TikTok ...)</label>
+        <div class="pt-inline">
+          <input id="plUrl" spellcheck="false" autocomplete="off" placeholder="https://www.youtube.com/playlist?list=...">
+          <button type="button" class="btn primary" id="plLoad">Load Playlist</button>
+        </div>
+      </div>
+      <div id="plResult" hidden style="display:flex;flex-direction:column;gap:10px">
+        <div class="pt-hero">
+          <div><b id="plName">Playlist</b><small id="plMeta"></small></div>
+          <span class="pt-badge ok" id="plCountBadge">0 videos</span>
+        </div>
+        <div class="row2b">
+          <label class="field"><span>Quality for all selected</span>
+            <select id="plPreset">
+              <option value="best">Best Quality</option>
+              <option value="2160p">4K (2160p) MP4</option>
+              <option value="1080p" selected>1080p Full HD MP4</option>
+              <option value="720p">720p HD MP4</option>
+              <option value="480p">480p SD MP4</option>
+              <option value="mp3">Audio Only (MP3 · 320 kbps)</option>
+              <option value="m4a">Audio Only (M4A)</option>
+            </select>
+          </label>
+          <div class="field"><label for="plFolder">Save folder (empty = Videos / Music default)</label>
+            <div class="pt-inline"><input id="plFolder" spellcheck="false" placeholder="Default Videos folder"><button type="button" class="btn sq" id="plBrowse">...</button></div>
+          </div>
+        </div>
+        <div class="pt-chks">
+          <label class="chk"><input type="checkbox" id="plSubfolder" checked> Create playlist subfolder</label>
+          <label class="chk"><input type="checkbox" id="plNumbered" checked> Number files (01 - Title)</label>
+          <label class="chk"><input type="checkbox" id="plLater"> Download later (Scheduler)</label>
+        </div>
+        <div class="filesbar">
+          <button type="button" class="btn" id="plAll">Select all</button>
+          <button type="button" class="btn" id="plNone">Select none</button>
+          <input id="plFilter" placeholder="Filter titles..." style="flex:1;min-width:120px;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--fg)">
+          <span class="muted" id="plSum"></span>
+        </div>
+        <div class="pl-list" id="plList"></div>
+      </div>
+      <div class="derr" id="plErr"></div>
+    </div>
+    <div class="dfoot">
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn primary" value="go" id="plGo" disabled>Download Selected</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="convDlg" aria-labelledby="convTitle">
+  <form method="dialog" id="convForm">
+    <h2 id="convTitle">Media Converter &amp; Trimmer</h2>
+    <div class="dbody">
+      <div class="pt-hero">
+        <div><b id="convName">File</b><small id="convMeta">Probing file...</small></div>
+        <span class="pt-badge" id="convExt">MP4</span>
+      </div>
+      <div class="conv-presets" id="convPresets">
+        <button type="button" class="conv-p on" data-preset="mp3"><b>Extract MP3</b><small>Audio · MP3</small></button>
+        <button type="button" class="conv-p" data-preset="m4a"><b>Audio M4A</b><small>AAC audio</small></button>
+        <button type="button" class="conv-p" data-preset="mp4"><b>Convert MP4</b><small>H.264 universal</small></button>
+        <button type="button" class="conv-p" data-preset="trim"><b>Trim Clip</b><small>Cut Start → End</small></button>
+      </div>
+      <div class="conv-trim">
+        <div class="pt-inline" style="justify-content:space-between">
+          <span style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Optional Trim Range</span>
+          <span id="convClipLen" style="font-size:11px;color:var(--accent);font-weight:600">Full duration</span>
+        </div>
+        <div class="conv-tgrid">
+          <label class="field"><span>Start (mm:ss)</span><input id="convStart" placeholder="00:00" spellcheck="false"></label>
+          <label class="field"><span>End (mm:ss)</span><input id="convEnd" placeholder="Full end" spellcheck="false"></label>
+          <label class="field" id="convBitrateWrap"><span>Audio Bitrate</span>
+            <select id="convBitrate"><option value="320k" selected>320 kbps</option><option value="256k">256 kbps</option><option value="192k">192 kbps</option><option value="128k">128 kbps</option></select>
+          </label>
+        </div>
+        <label class="chk" id="convCopyWrap" hidden><input type="checkbox" id="convFastCopy" checked> Fast stream copy (instant, lossless — uncheck for exact frame-accurate cut)</label>
+      </div>
+      <div class="conv-out">
+        <span id="convOutPreview">Saves alongside original</span>
+        <span style="color:var(--ok);font-weight:600;flex:none">Original kept safe</span>
+      </div>
+      <div class="derr" id="convErr"></div>
+      <div id="convOk" style="color:var(--ok);font-size:12px;font-weight:600" hidden></div>
+    </div>
+    <div class="dfoot">
+      <button class="btn" value="cancel" formnovalidate>Close</button>
+      <button class="btn primary" value="go" id="convGo">Convert &amp; Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="extDlg" aria-labelledby="extTitle">
+  <form method="dialog" id="extForm">
+    <h2 id="extTitle">Extract Archive</h2>
+    <div class="dbody">
+      <div class="pt-hero">
+        <div><b id="extName">archive.zip</b><small id="extMeta">Extracts safely into a subfolder (Zip-Slip protected)</small></div>
+        <span class="pt-badge ok">Safe</span>
+      </div>
+      <label class="field"><span>Archive password (leave empty if not encrypted)</span>
+        <input type="password" id="extPwd" autocomplete="off" placeholder="Optional password">
+      </label>
+      <label class="chk"><input type="checkbox" id="extDel"> Delete original archive after successful extraction</label>
+      <div class="derr" id="extErr"></div>
+      <div id="extOk" style="color:var(--ok);font-size:12px;font-weight:600" hidden></div>
+    </div>
+    <div class="dfoot">
+      <button class="btn" value="cancel" formnovalidate>Close</button>
+      <button class="btn primary" value="go" id="extGo">Extract Now</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="sch" aria-labelledby="schTitle">
   <form method="dialog" id="schForm">
-    <h2 id="schTitle">Scheduler</h2>
+    <h2 id="schTitle">Scheduler <span class="dtag ok">Queue</span></h2>
     <div class="dbody">
-      <label class="chk"><input type="checkbox" id="schOn"> Start scheduled downloads automatically</label>
+      <div class="scard">
+        <label class="sw-item">
+          <div><b>Start scheduled downloads automatically</b><small>PC must stay awake (not asleep) at the start time</small></div>
+          <input type="checkbox" class="sw-chk" id="schOn">
+        </label>
+      </div>
       <div class="row2b">
-        <label class="field"><span>Start at</span><input type="time" id="schStart" required></label>
-        <label class="field"><span>Stop at (optional, leave empty to run until done)</span><input type="time" id="schStop"></label>
+        <label class="field"><span>Start Time</span><input type="time" id="schStart" required></label>
+        <label class="field"><span>Stop Time (Optional)</span><input type="time" id="schStop"></label>
       </div>
       <fieldset class="days">
-        <legend>On these days</legend>
-        <label class="chk"><input type="checkbox" value="0"> Mon</label><label class="chk"><input type="checkbox" value="1"> Tue</label>
-        <label class="chk"><input type="checkbox" value="2"> Wed</label><label class="chk"><input type="checkbox" value="3"> Thu</label>
-        <label class="chk"><input type="checkbox" value="4"> Fri</label><label class="chk"><input type="checkbox" value="5"> Sat</label>
-        <label class="chk"><input type="checkbox" value="6"> Sun</label>
+        <legend>Repeat Days</legend>
+        <label class="day-pill"><input type="checkbox" value="0"><span>Mon</span></label>
+        <label class="day-pill"><input type="checkbox" value="1"><span>Tue</span></label>
+        <label class="day-pill"><input type="checkbox" value="2"><span>Wed</span></label>
+        <label class="day-pill"><input type="checkbox" value="3"><span>Thu</span></label>
+        <label class="day-pill"><input type="checkbox" value="4"><span>Fri</span></label>
+        <label class="day-pill"><input type="checkbox" value="5"><span>Sat</span></label>
+        <label class="day-pill"><input type="checkbox" value="6"><span>Sun</span></label>
       </fieldset>
-      <p class="muted" id="schInfo"></p>
+      <p class="sch-banner" id="schInfo"></p>
       <div class="derr" id="schErr"></div>
     </div>
     <div class="dfoot">
-      <button type="button" class="btn" id="schStartNow">Start now</button>
-      <button type="button" class="btn" id="schStopNow">Stop now</button>
+      <button type="button" class="btn" id="schStartNow">Start Now</button>
+      <button type="button" class="btn" id="schStopNow">Stop Now</button>
       <span style="flex:1"></span>
       <button class="btn" value="cancel" formnovalidate>Close</button>
-      <button class="btn primary" value="save">Save</button>
+      <button class="btn primary" value="save">Save Schedule</button>
     </div>
   </form>
 </dialog>
 
 <dialog id="grab" aria-labelledby="grabTitle">
   <form method="dialog" id="grabForm">
-    <h2 id="grabTitle">Site grabber</h2>
+    <h2 id="grabTitle">Site Grabber <span class="dtag">Batch</span></h2>
     <div class="dbody">
-      <div class="field"><label for="grabUrl">Web page: FastDL lists the files it links to</label>
-        <div class="row"><input id="grabUrl" autocomplete="off" placeholder="https://..."><button type="button" class="btn" id="grabFind">Find files</button></div></div>
+      <div class="field"><label for="grabUrl">Web page URL (lists downloadable files linked on the page)</label>
+        <div class="pt-inline"><input id="grabUrl" autocomplete="off" placeholder="https://..."><button type="button" class="btn primary" id="grabFind">Find Files</button></div>
+      </div>
       <div class="derr" id="grabErr"></div>
-      <div id="grabResult" hidden>
+      <div id="grabResult" hidden style="display:flex;flex-direction:column;gap:9px">
         <div class="filesbar">
           <select id="grabType" aria-label="File type"></select>
-          <input id="grabFilter" placeholder="Name contains..." aria-label="Name contains" spellcheck="false" style="height:30px;padding:0 8px;border:1px solid var(--line);border-radius:4px;background:var(--win);color:var(--fg)">
-          <button type="button" class="btn" id="grabAll">Select all shown</button>
-          <button type="button" class="btn" id="grabNone">Select none</button>
+          <input id="grabFilter" placeholder="Filter by name..." aria-label="Name contains" spellcheck="false" style="flex:1;min-width:130px;height:30px;padding:0 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--fg)">
+          <button type="button" class="btn" id="grabAll">All</button>
+          <button type="button" class="btn" id="grabNone">None</button>
           <span class="muted" id="grabSum"></span>
         </div>
         <div class="flist gbox" id="grabList" role="group" aria-label="Files on this page"></div>
-        <label class="field" style="margin-top:10px"><span>Save to (leave empty: each type goes in its own folder under Downloads)</span><input id="grabFolder" autocomplete="off"></label>
+        <label class="field"><span>Save to (empty = automatic type folders under Downloads)</span><input id="grabFolder" autocomplete="off" placeholder="Automatic folders"></label>
       </div>
     </div>
     <div class="dfoot">
       <button class="btn" value="cancel" formnovalidate>Close</button>
-      <button class="btn primary" value="go" id="grabGo" disabled>Download selected</button>
+      <button class="btn primary" value="go" id="grabGo" disabled>Download Selected</button>
     </div>
   </form>
 </dialog>
 
 <dialog id="multi" aria-labelledby="multiTitle">
   <form method="dialog" id="multiForm">
-    <h2 id="multiTitle">Add several links</h2>
+    <h2 id="multiTitle">Batch Links <span class="dtag">Up to 500</span></h2>
     <div class="dbody">
-      <label class="field"><span>One link per line. A pattern like <code>https://site.com/file[01-14].zip</code> becomes 14 links.</span>
+      <label class="field"><span>One link per line (patterns like file[01-14].zip expand automatically)</span>
         <textarea id="multiText" rows="9" spellcheck="false" placeholder="https://site.com/file.part01.rar&#10;https://site.com/file.part02.rar"></textarea>
       </label>
-      <label class="field"><span>Save to (leave empty for your Downloads folder; put all parts of one archive in the same folder)</span>
+      <label class="field"><span>Save to folder (empty = Downloads)</span>
         <input id="multiFolder" autocomplete="off" placeholder="Downloads folder">
       </label>
       <small class="muted" id="multiCount"></small>
@@ -1667,33 +1981,32 @@
     </div>
     <div class="dfoot">
       <button class="btn" value="cancel" formnovalidate>Cancel</button>
-      <button class="btn" value="later">Download later</button>
-      <button class="btn primary" value="start" id="multiStart" disabled>Start all</button>
+      <button class="btn" value="later">Download Later</button>
+      <button class="btn primary" value="start" id="multiStart" disabled>Start All</button>
     </div>
   </form>
 </dialog>
 
 <dialog id="dlg">
   <form method="dialog" id="addForm">
-    <h2>Add download</h2>
+    <h2>Add Download <span class="dtag">Ctrl+N</span></h2>
     <div class="dbody">
-      <label class="field"><span>Address: file link, video page, magnet or .torrent</span>
+      <label class="field"><span>Download URL (file, video, playlist, or magnet)</span>
         <input id="addUrl" required autocomplete="off" placeholder="https://...">
       </label>
       <div class="torrow">
-        <span class="muted">or</span>
-        <button type="button" class="btn" id="bTorrent">Open .torrent file...</button>
-        <button type="button" class="btn" id="bMulti" title="Paste a list of links, one per line">Add many links...</button>
-        <button type="button" class="btn" id="bTorrentClear" hidden>Use a link instead</button>
+        <button type="button" class="btn" id="bTorrent">Open .torrent file…</button>
+        <button type="button" class="btn" id="bMulti" title="Paste a list of links, one per line">Batch links…</button>
+        <button type="button" class="btn" id="bAddPlaylist" title="Open Playlist Batch Downloader">Playlist…</button>
+        <button type="button" class="btn" id="bTorrentClear" hidden>Use link instead</button>
         <input type="file" id="addTorrent" accept=".torrent,application/x-bittorrent" hidden>
-        <span class="muted">You can also drop a .torrent file on this window.</span>
       </div>
       <div class="detect" id="detect" hidden>
         <span class="chip" id="detChip"></span>
         <div><b id="detTitle"></b><small id="detSub"></small></div>
       </div>
       <div class="row2">
-        <label class="field"><span>Save to (leave empty for your Downloads folder)</span>
+        <label class="field"><span>Save to folder (empty = Downloads)</span>
           <input id="addFolder" autocomplete="off" placeholder="Downloads folder">
         </label>
         <label class="field"><span>Connections</span>
@@ -1702,19 +2015,24 @@
           </select>
         </label>
       </div>
-      <label class="field" id="mirrorField"><span>Mirrors (optional): other links to the same file, one per line. FastDL downloads from all of them at once.</span>
-        <textarea id="addMirrors" rows="2" spellcheck="false" placeholder="https://mirror2.example.com/same-file.zip"></textarea>
-      </label>
-      <label class="field"><span>Checksum (optional): paste the MD5 / SHA-1 / SHA-256 / SHA-512 the site lists, FastDL checks the file when it's done</span>
-        <input id="addSum" autocomplete="off" spellcheck="false" placeholder="e.g. 9f86d081884c7d659a2feaa0c55ad015...">
-      </label>
-      <small class="muted" id="connHint" hidden>More than 8 helps only on servers that allow it. FastDL lowers it automatically if the server refuses.</small>
+      <details class="adv-box">
+        <summary><span>Advanced · Mirrors &amp; Checksum</span><span style="color:var(--accent);font-weight:600">Optional</span></summary>
+        <div style="display:flex;flex-direction:column;gap:9px">
+          <label class="field" id="mirrorField"><span>Mirrors (one link per line, downloaded in parallel)</span>
+            <textarea id="addMirrors" rows="2" spellcheck="false" placeholder="https://mirror2.example.com/same-file.zip"></textarea>
+          </label>
+          <label class="field"><span>Checksum (MD5 / SHA-1 / SHA-256 / SHA-512)</span>
+            <input id="addSum" autocomplete="off" spellcheck="false" placeholder="e.g. 9f86d081884c7d659a2feaa0c55ad015...">
+          </label>
+        </div>
+      </details>
+      <small class="muted" id="connHint" hidden>More than 8 helps only on servers that allow it. FastDL lowers it automatically if refused.</small>
       <div class="derr" id="derr"></div>
     </div>
     <div class="dfoot">
       <button class="btn" value="cancel" formnovalidate>Cancel</button>
-      <button class="btn" value="later">Download later</button>
-      <button class="btn primary" value="start">Start download</button>
+      <button class="btn" value="later">Download Later</button>
+      <button class="btn primary" value="start">Start Download</button>
     </div>
   </form>
 </dialog>
@@ -1771,6 +2089,8 @@ const ICO_SVG = {
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
   pc: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
   send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>',
+  trim: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"/>',
+  extract: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
 };
 const ico = n => `<svg viewBox="0 0 24 24">${ICO_SVG[n] || ICO_SVG.file}</svg>`;
 
@@ -1945,7 +2265,12 @@ function renderRows(list) {
     const actIcon = ACTIVE.has(d.status) ? "pause" : d.status === "done" ? "folder" : "play";
     const actTitle = ACTIVE.has(d.status) ? "Pause" : d.status === "done" ? "Open folder" : "Resume";
     const pctText = d.size || d.status === "done" ? Math.round(p) + "%" : d.status === "downloading" ? "…" : "0%";
-    const etaText = d.error ? d.error : d.status === "done" ? "Finished" : d.status === "queued" ? "Waiting" : left(d) || "—";
+    const etaText = d.error ? d.error : d.status === "done" ? (d.extracted_to ? "Extracted" : "Finished") : d.status === "queued" ? "Waiting" : left(d) || "—";
+    const extraBtn = d.status === "done" && d.is_media
+      ? `<button type="button" data-act="convert" title="Convert / Trim (ffmpeg)" aria-label="Convert or trim">${ico("trim")}</button>`
+      : d.status === "done" && d.is_archive
+        ? `<button type="button" data-act="extract" title="${d.extracted_to ? "Open extracted folder" : "Extract archive"}" aria-label="Extract archive">${ico("extract")}</button>`
+        : "";
     return `<div class="grid row${d.id === sel ? " sel" : ""}" role="option" aria-selected="${d.id === sel}" tabindex="${d.id === sel ? 0 : -1}" data-id="${d.id}">
       <div class="name"><span class="ftile" style="color:${t.color};background:${t.color}22">${ico(t.icon)}</span><span title="${esc(nameOf(d))}">${esc(nameOf(d))}</span></div>
       <div class="r">${d.size ? size(d.size) : "—"}</div>
@@ -1953,9 +2278,10 @@ function renderRows(list) {
       <div>${statusPill(d)}</div>
       <div class="r">${d.status === "downloading" && d.speed > 0 ? size(d.speed) + "/s" : "—"}</div>
       <div class="r muted">${d.status === "downloading" ? (d.active || "—") : "—"}</div>
-      <div style="${d.error ? "color:var(--err)" : "color:var(--fg2)"}" title="${esc(d.error || d.phase || "")}">${esc(etaText)}</div>
+      <div style="${d.error ? "color:var(--err)" : d.extracted_to ? "color:var(--ok)" : "color:var(--fg2)"}" title="${esc(d.error || d.extract_error || d.phase || "")}">${esc(etaText)}</div>
       <div class="muted">${when(d.added)}</div>
       <div class="row-acts">
+        ${extraBtn}
         <button type="button" data-act="toggle" title="${actTitle}" aria-label="${actTitle}">${ico(actIcon)}</button>
         <button type="button" data-act="del" title="Delete" aria-label="Delete">${ico("trash")}</button>
       </div>
@@ -2032,6 +2358,15 @@ function renderInspector() {
   const d = items.find(x => x.id === sel) || items.find(x => x.status === "downloading") || items[0] || null;
   document.querySelectorAll(".itab").forEach(b => b.classList.toggle("on", b.dataset.dtab === inspTab));
   $("btnInspPop").hidden = !d;
+  if ($("btnInspConvert")) {
+    $("btnInspConvert").hidden = !(d && d.status === "done" && d.is_media);
+    $("btnInspConvert").onclick = () => d && openConverter(d.id);
+  }
+  if ($("btnInspExtract")) {
+    $("btnInspExtract").hidden = !(d && d.status === "done" && d.is_archive);
+    $("btnInspExtract").textContent = d && d.extracted_to ? "Open Extracted" : "Extract";
+    $("btnInspExtract").onclick = () => d && (d.extracted_to ? post(`/api/downloads/${d.id}/open_extracted`) : openExtract(d.id));
+  }
   if (!d) {
     inspFor = null; inspTabRendered = null;
     $("inspFileBadge").textContent = "No download selected";
@@ -2350,6 +2685,11 @@ async function initDialog() {
   $("dfiSize").textContent = dfi.size ? (dfi.size_approx ? "≈ " : "") + size(dfi.size) : "Unknown";
   updateDfiHero(dfi.filename);
   showCat();
+  const isArc = /^(zip|7z|rar|tar|gz|tgz|bz2|tbz2|xz|txz|zst)$/i.test(dfi.ext || "") || /\.(tar\.(gz|bz2|xz|zst)|zip|7z|rar)$/i.test(dfi.filename || "");
+  if ($("dfiExtBar")) {
+    $("dfiExtBar").hidden = !isArc;
+    if (isArc) fetch("/api/settings").then(x => x.ok ? x.json() : null).then(o => { if (o) $("dfiAutoExt").checked = !!o.auto_extract; }).catch(() => {});
+  }
   $("dfiStart").focus();
 }
 function fillCats(selected) {
@@ -2381,7 +2721,8 @@ if (DIALOG) {
     const [folder, filename] = splitPath($("dfiSave").value.trim());
     if (!folder || !filename) { $("dfiErr").textContent = "Choose a folder and a file name."; $("dfiSave").focus(); return; }
     const r = await post(`/api/dialog/${DIALOG}/submit`, { folder, filename, later, category: $("dfiCat").value,
-      desc: $("dfiDesc").value.trim(), remember: $("dfiRemember").checked });
+      desc: $("dfiDesc").value.trim(), remember: $("dfiRemember").checked,
+      ...($("dfiExtBar") && !$("dfiExtBar").hidden ? { auto_extract: $("dfiAutoExt").checked, extract_password: $("dfiExtPwd").value } : {}) });
     if (!r.ok) $("dfiErr").textContent = (await r.json()).error; // FastDL closes this window when it worked
   };
   $("dfi").addEventListener("submit", e => { e.preventDefault(); submit(false); });
@@ -2727,6 +3068,12 @@ $("rows").addEventListener("click", e => {
       if (d.status === "done") return act(d.id, "folder");
       return run(() => act(d.id, ACTIVE.has(d.status) ? "pause" : "resume"));
     }
+    if (actBtn.dataset.act === "convert") { openConverter(d.id); return; }
+    if (actBtn.dataset.act === "extract") {
+      if (d.extracted_to) post(`/api/downloads/${d.id}/open_extracted`);
+      else openExtract(d.id);
+      return;
+    }
     if (actBtn.dataset.act === "del") { render(); $("bDelete").click(); return; }
   }
   select(id);
@@ -2842,6 +3189,9 @@ $("quickForm").addEventListener("submit", async e => {
   if (u.split(/\s+/).filter(l => /^(https?:\/\/|magnet:)/i.test(l)).length > 1) {
     $("quickUrl").value = ""; $("quickChip").hidden = true; openMulti(u); return;
   }
+  if (/youtube\.com\/(playlist\?|@|channel\/|c\/)|[?&]list=|soundcloud\.com\/[^/]+\/sets\//i.test(u)) {
+    $("quickUrl").value = ""; $("quickChip").hidden = true; openPlaylist(u); return;
+  }
   $("quickGo").disabled = true;
   try {
     const r = await post("/api/downloads", { url: u });
@@ -2885,23 +3235,48 @@ $("delForm").addEventListener("submit", e => {
   run(() => post(`/api/downloads/${id}/remove`, { files }));
 });
 
-// ---- Options ----
+// ---- Options (2-pane tabbed Settings) ----
 let themeBeforeOpt = themePref;
+function setOptTab(tab) {
+  document.querySelectorAll("#optNav .snav").forEach(b => b.classList.toggle("on", b.dataset.stab === tab));
+  document.querySelectorAll("#opt .spanel").forEach(p => { p.hidden = p.dataset.spanel !== tab; });
+}
+function syncThemeSeg(val) {
+  $("oTheme").value = val;
+  document.querySelectorAll("#oThemeSeg button").forEach(b => b.classList.toggle("on", b.dataset.themeVal === val));
+}
+$("optNav").addEventListener("click", e => {
+  const b = e.target.closest(".snav");
+  if (b) setOptTab(b.dataset.stab);
+});
+$("oThemeSeg").addEventListener("click", e => {
+  const b = e.target.closest("[data-theme-val]");
+  if (!b) return;
+  syncThemeSeg(b.dataset.themeVal);
+  applyTheme(b.dataset.themeVal, false);
+});
 $("bOptions").onclick = async () => {
   const o = await (await fetch("/api/settings")).json();
   appOpts = o;
   themeBeforeOpt = o.theme || themePref;
-  $("oTheme").value = themeBeforeOpt;
+  syncThemeSeg(themeBeforeOpt);
+  setOptTab("general");
+  if ($("oVerBadge") && o.version) $("oVerBadge").textContent = "v" + o.version;
   $("oConns").value = String(o.conns); $("oActive").value = o.max_active; $("oFolder").value = o.folder;
   $("oFolder").placeholder = o.default_folder; $("oLimit").value = Math.round(o.global_limit / 1024);
   $("oMulti").checked = o.multilink; $("oAuto").checked = o.autostart; $("oAsk").checked = o.ask_browser;
   $("oSkipMb").value = o.skip_smaller_mb; $("oSkipTypes").value = o.skip_types; $("optErr").textContent = "";
   $("oCloseDone").checked = o.close_done; $("oScan").checked = o.scan_done; $("oDns").checked = o.dns_fallback; $("oProxy").value = o.proxy;
+  if ($("oAutoExt")) $("oAutoExt").checked = !!o.auto_extract;
+  if ($("oDelArc")) $("oDelArc").checked = !!o.delete_archive;
   $("oCookieBrowser").value = o.cookies_browser; $("oCookieFile").value = o.cookies_file;
   $("oSync").checked = o.sync_enabled !== false;
   const fmtSync = st => st.last_error ? st.last_error : st.last_ok ? `Last synced: ${when(st.last_ok)} · ${st.count || 0} items in cloud history.` : "Not synced yet.";
   $("oSyncMsg").textContent = fmtSync(syncState);
-  accountState().then(a => { $("oAccountSec").hidden = !a.email; $("oAccount").textContent = a.email ? `Signed in as ${a.email}` : ""; });
+  accountState().then(a => {
+    if ($("oAccountTab")) $("oAccountTab").hidden = !a.email;
+    $("oAccount").textContent = a.email ? `Signed in as ${a.email}` : "";
+  });
   $("oVersion").textContent = `This is FastDL ${o.version}.`; $("oUpdMsg").textContent = "";
   $("opt").showModal();
 };
@@ -2948,7 +3323,7 @@ $("optForm").addEventListener("submit", async e => {
     conns: +$("oConns").value, max_active: +$("oActive").value, folder: $("oFolder").value.trim(),
     global_limit: Math.max(0, +$("oLimit").value || 0) * 1024, multilink: $("oMulti").checked, autostart: $("oAuto").checked,
     ask_browser: $("oAsk").checked, skip_smaller_mb: +$("oSkipMb").value || 0, skip_types: $("oSkipTypes").value,
-    close_done: $("oCloseDone").checked, scan_done: $("oScan").checked, dns_fallback: $("oDns").checked, proxy: $("oProxy").value.trim(),
+    close_done: $("oCloseDone").checked, scan_done: $("oScan").checked, auto_extract: $("oAutoExt").checked, delete_archive: $("oDelArc").checked, dns_fallback: $("oDns").checked, proxy: $("oProxy").value.trim(),
     cookies_browser: $("oCookieBrowser").value, cookies_file: $("oCookieFile").value.trim() });
   if (!r.ok) { $("optErr").textContent = (await r.json()).error; return; }
   appOpts = await r.json();
@@ -2957,6 +3332,165 @@ $("optForm").addEventListener("submit", async e => {
   $("opt").returnValue = "save";
   $("opt").close(); refresh();
 });
+// ---- Section 2 Power Tools: Playlist Batch Downloader, Media Converter/Trimmer, Archive Extractor ----
+let plData = null, plSelected = new Set();
+const fmtSec = s => { if (!s || s <= 0) return ""; const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60); return h ? `${h}:${String(m).padStart(2,"0")}:${String(sec).padStart(2,"0")}` : `${m}:${String(sec).padStart(2,"0")}`; };
+function renderPlaylistList() {
+  if (!plData) return;
+  const q = $("plFilter").value.trim().toLowerCase();
+  const list = plData.entries.filter(e => !q || (e.title || "").toLowerCase().includes(q));
+  $("plList").innerHTML = list.map(e => {
+    const chk = plSelected.has(e.index) ? " checked" : "";
+    return `<label class="pl-row"><input type="checkbox" data-pl-idx="${e.index}"${chk}><span class="pidx">#${String(e.index).padStart(2, "0")}</span><span class="ptitle" title="${esc(e.title)}">${esc(e.title)}</span><span class="pdur">${esc(fmtSec(e.duration))}</span></label>`;
+  }).join("") || `<div class="empty" style="padding:18px">No matching titles.</div>`;
+  const n = plSelected.size;
+  $("plSum").textContent = `${n} of ${plData.entries.length} selected`;
+  $("plGo").disabled = n === 0;
+  $("plGo").textContent = n ? `Download ${n} Selected` : "Download Selected";
+}
+function openPlaylist(prefill = "") {
+  plData = null; plSelected = new Set();
+  $("plResult").hidden = true; $("plErr").textContent = ""; $("plGo").disabled = true;
+  $("plUrl").value = prefill || ""; $("plFilter").value = ""; $("plFolder").value = "";
+  $("plDlg").showModal(); $("plUrl").focus();
+  if (prefill) $("plLoad").click();
+}
+$("bPlaylist").onclick = () => openPlaylist("");
+if ($("bAddPlaylist")) $("bAddPlaylist").onclick = () => { const u = $("addUrl").value.trim(); $("dlg").close(); openPlaylist(u); };
+$("plBrowse").onclick = async () => {
+  const r = await (await post("/api/browse", { folder: $("plFolder").value })).json();
+  if (r.folder) $("plFolder").value = r.folder;
+};
+$("plLoad").onclick = async () => {
+  const u = $("plUrl").value.trim();
+  if (!u) { $("plErr").textContent = "Paste a playlist or channel link first."; return; }
+  $("plLoad").disabled = true; $("plErr").textContent = "Reading playlist (this takes a few seconds)..."; $("plResult").hidden = true;
+  try {
+    const r = await post("/api/playlist/inspect", { url: u }), j = await r.json();
+    if (!r.ok) { $("plErr").textContent = j.error || "Could not load playlist."; return; }
+    plData = j;
+    plSelected = new Set(j.entries.map(e => e.index));
+    $("plName").textContent = j.title || "Playlist";
+    $("plMeta").textContent = `${j.count} video${j.count === 1 ? "" : "s"}${j.uploader ? " · " + j.uploader : ""}`;
+    $("plCountBadge").textContent = `${j.count} video${j.count === 1 ? "" : "s"}`;
+    $("plErr").textContent = "";
+    $("plResult").hidden = false;
+    renderPlaylistList();
+  } catch { $("plErr").textContent = "FastDL is not running."; }
+  finally { $("plLoad").disabled = false; }
+};
+$("plUrl").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("plLoad").click(); } });
+$("plFilter").oninput = renderPlaylistList;
+$("plList").addEventListener("change", e => {
+  const idx = +e.target.dataset.plIdx;
+  if (!idx) return;
+  if (e.target.checked) plSelected.add(idx); else plSelected.delete(idx);
+  renderPlaylistList();
+});
+$("plAll").onclick = () => { if (!plData) return; plData.entries.forEach(e => plSelected.add(e.index)); renderPlaylistList(); };
+$("plNone").onclick = () => { plSelected.clear(); renderPlaylistList(); };
+$("plForm").addEventListener("submit", async e => {
+  if (e.submitter?.value !== "go") return;
+  e.preventDefault();
+  if (!plData || !plSelected.size) return;
+  $("plGo").disabled = true; $("plErr").textContent = "Queuing selected videos..."; quiet++;
+  try {
+    const chosen = plData.entries.filter(x => plSelected.has(x.index));
+    const r = await post("/api/playlist/download", {
+      title: plData.title, entries: chosen, folder: $("plFolder").value.trim(),
+      preset: $("plPreset").value, numbered: $("plNumbered").checked,
+      create_subfolder: $("plSubfolder").checked, later: $("plLater").checked,
+    }), j = await r.json();
+    if (!r.ok) { $("plErr").textContent = j.error || "Could not queue playlist."; return; }
+    $("plDlg").close(); cat = "All Downloads"; statusFilter = "all";
+    await refresh();
+  } catch { $("plErr").textContent = "FastDL is not running."; }
+  finally { quiet--; $("plGo").disabled = false; }
+});
+
+// Media Converter & Trimmer (ffmpeg)
+let convId = null, convPreset = "mp3", convInfo = null;
+function updateConvUi() {
+  document.querySelectorAll("#convPresets .conv-p").forEach(b => b.classList.toggle("on", b.dataset.preset === convPreset));
+  $("convBitrateWrap").hidden = !(convPreset === "mp3" || convPreset === "m4a");
+  $("convCopyWrap").hidden = convPreset !== "trim";
+  const stem = convInfo ? convInfo.name.replace(/\.[^.]+$/, "") : "output";
+  const ext = convPreset === "trim" ? (convInfo?.ext || "mp4").toLowerCase() : convPreset;
+  const s = $("convStart").value.trim(), e = $("convEnd").value.trim();
+  const suffix = (s || e) ? ` (${(s || "00:00").replace(/:/g,"-")}_${(e || "end").replace(/:/g,"-")})` : (convPreset === "trim" ? " (clip)" : "");
+  $("convOutPreview").innerHTML = `Output: <b>${esc(stem + suffix + "." + ext)}</b>`;
+  $("convClipLen").textContent = (s || e) ? `Trim: ${s || "00:00"} → ${e || (convInfo?.duration_text || "end")}` : (convInfo?.duration_text ? `Full duration (${convInfo.duration_text})` : "Full duration");
+}
+async function openConverter(id) {
+  const d = items.find(x => x.id === id);
+  if (!d) return;
+  convId = id; convPreset = "mp3"; convInfo = null;
+  $("convName").textContent = nameOf(d);
+  $("convMeta").textContent = "Probing file...";
+  $("convExt").textContent = typeOf(d).ext;
+  $("convStart").value = ""; $("convEnd").value = "";
+  $("convErr").textContent = ""; $("convOk").hidden = true; $("convGo").disabled = false;
+  updateConvUi();
+  $("convDlg").showModal();
+  try {
+    const r = await post("/api/media/probe", { id }), j = await r.json();
+    if (r.ok) {
+      convInfo = j;
+      $("convName").textContent = j.name;
+      $("convExt").textContent = j.ext;
+      $("convMeta").textContent = `${size(j.size)}${j.duration_text ? " · " + j.duration_text : ""} · ${j.folder}`;
+      updateConvUi();
+    } else { $("convMeta").textContent = j.error || "Ready"; }
+  } catch {}
+}
+$("convPresets").addEventListener("click", e => {
+  const b = e.target.closest(".conv-p");
+  if (b) { convPreset = b.dataset.preset; updateConvUi(); }
+});
+$("convStart").oninput = $("convEnd").oninput = updateConvUi;
+$("convForm").addEventListener("submit", async e => {
+  if (e.submitter?.value !== "go") return;
+  e.preventDefault();
+  $("convGo").disabled = true; $("convErr").textContent = ""; $("convOk").hidden = true;
+  $("convGo").textContent = "Converting...";
+  try {
+    const r = await post("/api/media/convert", {
+      id: convId, preset: convPreset, start: $("convStart").value.trim(), end: $("convEnd").value.trim(),
+      bitrate: $("convBitrate").value, fast_copy: $("convFastCopy").checked,
+    }), j = await r.json();
+    if (!r.ok) { $("convErr").textContent = j.error || "Conversion failed."; return; }
+    $("convOk").textContent = `✓ Saved ${j.name} (${size(j.size)})`;
+    $("convOk").hidden = false;
+  } catch { $("convErr").textContent = "FastDL is not running."; }
+  finally { $("convGo").disabled = false; $("convGo").textContent = "Convert & Save"; }
+});
+
+// Extract Archive modal
+let extId = null;
+function openExtract(id) {
+  const d = items.find(x => x.id === id);
+  if (!d) return;
+  extId = id;
+  $("extName").textContent = nameOf(d);
+  $("extMeta").textContent = `${d.size ? size(d.size) + " · " : ""}Extracts safely into a subfolder (Zip-Slip protected)`;
+  $("extPwd").value = ""; $("extDel").checked = false;
+  $("extErr").textContent = ""; $("extOk").hidden = true; $("extGo").disabled = false;
+  $("extDlg").showModal();
+}
+$("extForm").addEventListener("submit", async e => {
+  if (e.submitter?.value !== "go") return;
+  e.preventDefault();
+  $("extGo").disabled = true; $("extGo").textContent = "Extracting..."; $("extErr").textContent = ""; $("extOk").hidden = true;
+  try {
+    const r = await post(`/api/downloads/${extId}/extract`, { password: $("extPwd").value, delete_after: $("extDel").checked }), j = await r.json();
+    if (!r.ok) { $("extErr").textContent = j.error || "Extraction failed."; return; }
+    $("extOk").textContent = `✓ Extracted ${j.files} file${j.files === 1 ? "" : "s"} → ${j.folder}`;
+    $("extOk").hidden = false;
+    await refresh();
+  } catch { $("extErr").textContent = "FastDL is not running."; }
+  finally { $("extGo").disabled = false; $("extGo").textContent = "Extract Now"; }
+});
+
 // ---- site grabber ----
 let grabbed = [];
 const grabShown = () => { const t = $("grabType").value, q = $("grabFilter").value.trim().toLowerCase();

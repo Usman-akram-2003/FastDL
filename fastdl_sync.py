@@ -15,7 +15,7 @@ import urllib.parse
 SHARED_KEYS = ("theme", "conns", "max_active")
 WINDOWS_KEYS = (
     "global_limit", "multilink", "ask_browser", "skip_smaller_mb", "skip_types",
-    "close_done", "dns_fallback", "scan_done",
+    "close_done", "dns_fallback", "scan_done", "auto_extract", "delete_archive",
 )
 VALID_THEMES = ("dark", "light", "system")
 VALID_KINDS = ("download", "video", "torrent")
@@ -111,7 +111,7 @@ def validate_incoming_settings(shared, win):
         except (TypeError, ValueError):
             pass
     if isinstance(win, dict):
-        for k in ("multilink", "ask_browser", "close_done", "dns_fallback", "scan_done"):
+        for k in ("multilink", "ask_browser", "close_done", "dns_fallback", "scan_done", "auto_extract", "delete_archive"):
             if k in win and isinstance(win[k], bool):
                 updates[k] = win[k]
         try:

@@ -8,6 +8,8 @@
 // ponytail: Supabase rate-limits sign-ins per address and sees Cloudflare's here; fine at FastDL's size, revisit if
 // sign-ins ever get "too many requests".
 const SUPABASE = "https://viuochfrzqodtrvgmtij.supabase.co";
+const GOOGLE_DESKTOP_CLIENT_ID = "486367362053-5ma8qkhv8hpanrkr9bnql4hg59v0aasr.apps.googleusercontent.com";
+const LOOPBACK_CB = /^http:\/\/127\.0\.0\.1:\d{2,5}\/auth\/callback$/;
 const ALLOWED = new Set([
   "/auth/v1/token",
   "/auth/v1/logout",
@@ -22,9 +24,60 @@ const ALLOWED = new Set([
   "/rest/v1/rpc/remote_ack_command",
 ]);
 
+function jsonRes(obj, status = 200) {
+  return new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
+}
+
 export default {
-  async fetch(request) {
+  async fetch(request, env = {}) {
     const url = new URL(request.url);
+    // Clean Google Sign-In broker for Windows ("Sign in to FastDL" instead of supabase.co):
+    // holds GOOGLE_CLIENT_SECRET strictly as an encrypted Cloudflare Worker Secret, never in GitHub or FastDL.exe.
+    if (url.pathname === "/auth/google-exchange") {
+      const configured = Boolean(env && env.GOOGLE_CLIENT_SECRET);
+      if (request.method === "GET") return jsonRes({ enabled: configured, client_id: GOOGLE_DESKTOP_CLIENT_ID });
+      if (request.method !== "POST") return new Response("Not found", { status: 404 });
+      if (!configured) return jsonRes({ error: "google_exchange_unconfigured" }, 503);
+      let body;
+      try { body = await request.json(); } catch { return jsonRes({ error: "bad_json" }, 400); }
+      const { code, code_verifier, redirect_uri, nonce } = body || {};
+      if (!code || !code_verifier || !LOOPBACK_CB.test(String(redirect_uri || ""))) {
+        return jsonRes({ error: "invalid_request" }, 400);
+      }
+      const gParams = new URLSearchParams({
+        code: String(code),
+        client_id: (env.GOOGLE_CLIENT_ID || GOOGLE_DESKTOP_CLIENT_ID),
+        client_secret: env.GOOGLE_CLIENT_SECRET,
+        redirect_uri: String(redirect_uri),
+        grant_type: "authorization_code",
+        code_verifier: String(code_verifier),
+      });
+      const gRes = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: gParams.toString(),
+      });
+      const gJson = await gRes.json().catch(() => ({}));
+      if (!gRes.ok || !gJson.id_token) {
+        return jsonRes({ error: gJson.error || "google_exchange_failed", msg: gJson.error_description || "" }, 400);
+      }
+      const headers = new Headers({ "content-type": "application/json" });
+      for (const name of ["apikey", "authorization"]) {
+        const value = request.headers.get(name);
+        if (value) headers.set(name, value);
+      }
+      headers.set("x-fastdl-country", (request.cf && request.cf.country) || "");
+      const sbBody = { provider: "google", id_token: gJson.id_token };
+      if (nonce) sbBody.nonce = String(nonce);
+      const answer = await fetch(SUPABASE + "/auth/v1/token?grant_type=id_token", {
+        method: "POST", headers, body: JSON.stringify(sbBody),
+      });
+      return new Response(answer.body, {
+        status: answer.status,
+        headers: { "content-type": answer.headers.get("content-type") || "application/json" },
+      });
+    }
+
     if (request.method !== "POST" || !ALLOWED.has(url.pathname)) return new Response("Not found", { status: 404 });
     const headers = new Headers();
     for (const name of ["apikey", "authorization", "content-type"]) {

@@ -9,7 +9,10 @@
 ## What it does
 
 - **Fast downloads**: up to 32 connections per file; a connection that finishes takes over half of the largest part still left, so no connection sits idle. Pause and resume any time, even after a restart.
-- **Modern Dark & Light workbench**: carbon-slate Dark default, daylight Light mode, or System auto-theme, with a quick paste/drop bar, live speed ring, collapsible bottom inspector, 240-cell live segment map, per-connection worker bars, 60-second speed sparkline, and matching Download File Info & Progress windows.
+- **Modern Dark & Light workbench**: carbon-slate Dark default, daylight Light mode, or System auto-theme, with a quick paste/drop bar, live speed ring, collapsible bottom inspector, 240-cell live segment map, per-connection worker bars, 60-second speed sparkline, redesigned Download File Info & Progress windows, and a 2-pane tabbed Settings dialog.
+- **Playlist & Channel Batch Downloader**: paste any YouTube playlist/channel, SoundCloud set, or TikTok profile → fast flat inspection → pick quality once (`4K`, `1080p`, `720p`, `MP3 320 kbps`, `M4A`) → choose videos → queue into a named subfolder with optional `01 - Title` numbering.
+- **Built-in Media Converter & Trimmer (`ffmpeg`)**: 1-click **Extract MP3**, **Audio M4A**, **Convert MP4**, or **Trim Clip (`Start → End`)** directly on any finished video or audio download without overwriting the original.
+- **Auto-Extract Archives**: automatically (or manually in 1 click) extract `.zip`, `.7z`, `.rar`, and `.tar.*` archives into a subfolder with optional password support and strict Zip-Slip path-traversal protection.
 - **Cross-device Remote Control & Queue (`My Devices`)**: send any file, video, or magnet link from Windows to your Android phone — or from Android to your Windows PC (automatically picked up while FastDL runs in the tray, or queued until the target device comes online). Monitor live transfers across your signed-in devices and remotely **Pause**, **Resume**, **Pause All**, or **Cancel**.
 - **Cloud Sync (`Cloud History`)**: syncs portable settings (theme, connections, active slots, speed limits, schedule) and your latest 500 downloads across your Windows PCs and Android phones signed in with the same Google account. Local disk paths, cookies, passwords, and proxy credentials are never uploaded.
 - **Videos** from YouTube, Bilibili, Dailymotion, OK.ru and about 1,800 other sites: pick the quality, audio only or subtitles, or *Download all*.
@@ -103,6 +106,7 @@ The MIT license covers the code, not the FastDL name or logo. You are welcome to
 | `fastdl_account.py` | Google sign-in (PKCE) & authenticated Supabase RPC client |
 | `fastdl_sync.py` | cross-device Cloud Sync for portable settings and download history |
 | `fastdl_remote.py` | cross-device Remote Control heartbeat, live transfer snapshots, and command queue |
+| `fastdl_tools.py` | playlist batch inspector, bundled `ffmpeg` media converter/trimmer, and Zip-Slip safe archive extractor |
 | `ui.html` | the interface (dashboard, My Devices, Cloud History, progress windows, dialogs) |
 | `supabase/` | Postgres schemas & RPCs (`accounts.sql`, `sync.sql`, `remote.sql`) and Cloudflare Worker relay (`relay-worker.js`) |
 | `extension/` | the browser extension (Chrome, Edge, Brave) |
