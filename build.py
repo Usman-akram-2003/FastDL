@@ -65,6 +65,18 @@ PyInstaller.__main__.run([
     "--copy-metadata", "yt-dlp",       # compare the bundle against downloaded helper versions without importing either
     "--collect-all", "yt_dlp_ejs",     # YouTube challenge solver scripts (run with deno)
     "--hidden-import", "pystray._win32",  # tray backend, picked at runtime
+    # Exclude heavy unused libraries (Pillow's optional numpy bridge pulled ~26 MB of OpenBLAS into the bundle)
+    "--exclude-module", "numpy",
+    "--exclude-module", "scipy",
+    "--exclude-module", "matplotlib",
+    "--exclude-module", "pandas",
+    "--exclude-module", "tkinter",
+    "--exclude-module", "pytest",
+    "--exclude-module", "unittest",
+    "--exclude-module", "pydoc",
+    "--exclude-module", "test",
+    "--exclude-module", "lib2to3",
+    "--exclude-module", "IPython",
     "--distpath", DIST,
     "--workpath", BUILD,
     "--specpath", BUILD,

@@ -19,24 +19,61 @@ except ImportError:
     pass
 
 
+_TOOL_LOCK = threading.Lock()
+_TOOL_CACHE = {}  # (name, tools_dir, path_env, localappdata) -> (when, path_or_None)
+_TOOL_MISS_TTL = 60.0
+
+
+def clear_tool_cache(name=None):
+    with _TOOL_LOCK:
+        if name is None:
+            _TOOL_CACHE.clear()
+        else:
+            for k in [k for k in _TOOL_CACHE if k[0] == name]:
+                _TOOL_CACHE.pop(k, None)
+
+
 def find_tool(name):
     """aria2c / ffmpeg / deno: PATH first, then straight in winget's folders, so it doesn't matter what
     PATH (or process protections) the program that started FastDL handed down."""
+    path_env = os.environ.get("PATH", "")
+    local = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    key = (name, TOOLS_DIR, path_env, local)
+    now = time.monotonic()
+    with _TOOL_LOCK:
+        hit = _TOOL_CACHE.get(key)
+        if hit is not None:
+            ts, cached = hit
+            if cached:
+                if os.path.isfile(cached):
+                    return cached
+            elif now - ts < _TOOL_MISS_TTL:
+                own = os.path.join(TOOLS_DIR, name + ".exe")
+                if os.path.isfile(own):
+                    _TOOL_CACHE[key] = (now, own)
+                    return own
+                return None
+
+    result = None
     found = shutil.which(name)
     if found and os.path.isfile(found):  # a winget link whose package was removed or moved is no tool at all
-        return found
-    own = os.path.join(TOOLS_DIR, name + ".exe")  # downloaded by fetch_tool: PCs without winget
-    if os.path.isfile(own):
-        return own
-    local = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
-    # the real files first: WinGet\Links holds symlinks, and a FastDL started by its installer inherited a
-    # Windows 11 "untrusted mount point" guard that refuses to follow them (WinError 448)
-    for pattern in (os.path.join(local, "Microsoft", "WinGet", "Packages", "*", "**", name + ".exe"),
-                    os.path.join(local, "Microsoft", "WinGet", "Links", name + ".exe")):
-        hits = [h for h in glob.glob(pattern, recursive=True) if os.path.isfile(h)]
-        if hits:
-            return sorted(hits)[-1]
-    return None
+        result = found
+    else:
+        own = os.path.join(TOOLS_DIR, name + ".exe")  # downloaded by fetch_tool: PCs without winget
+        if os.path.isfile(own):
+            result = own
+        else:
+            # the real files first: WinGet\Links holds symlinks, and a FastDL started by its installer inherited a
+            # Windows 11 "untrusted mount point" guard that refuses to follow them (WinError 448)
+            for pattern in (os.path.join(local, "Microsoft", "WinGet", "Packages", "*", "**", name + ".exe"),
+                            os.path.join(local, "Microsoft", "WinGet", "Links", name + ".exe")):
+                hits = [h for h in glob.glob(pattern, recursive=True) if os.path.isfile(h)]
+                if hits:
+                    result = sorted(hits)[-1]
+                    break
+    with _TOOL_LOCK:
+        _TOOL_CACHE[key] = (time.monotonic(), result)
+    return result
 
 # aria2c, ffmpeg and deno come from winget, which puts them in WinGet\Links. A FastDL started by its
 # installer (after an update) didn't always get that folder in PATH: torrents failed "aria2c not found".
@@ -1622,6 +1659,7 @@ def fetch_tool(name, replace=False):
             time.sleep(1)
     if os.path.isfile(exe) and not replace:  # it finished while we waited
         os.remove(lock)
+        clear_tool_cache(name)
         return exe
     for p in (zpath, zpath + ".fdpart", zpath + ".fdl"):  # leftovers of an interrupted try: start clean
         if os.path.exists(p):
@@ -1652,6 +1690,7 @@ def fetch_tool(name, replace=False):
         for p in glob.glob(glob.escape(zpath) + "*") + [exe + ".tmp", lock]:
             if os.path.exists(p):
                 os.remove(p)
+    clear_tool_cache(name)
     return exe
 
 
@@ -2049,8 +2088,11 @@ _FORMATS_LOCK = threading.Lock()
 _FORMATS_INFLIGHT = {}  # key -> [Event, result_or_None]: deduplicate concurrent hover + click lookups
 
 
-def warm_video_engine():
-    """Load yt-dlp and its ~1800 extractors now, in the background: the first quality lookup used to pay for it."""
+def warm_video_engine(delay=8.0):
+    """Load yt-dlp and its ~1800 extractors after startup settles so the UI paints immediately without
+    competing for disk/CPU, while still keeping the first video lookup fast."""
+    if delay > 0:
+        time.sleep(delay)
     try:
         is_video_site("https://example.com/")
     except Exception as e:
@@ -2721,22 +2763,39 @@ def launch_cmd():
 
 SETTINGS_FILE = os.path.join(HOME, "settings.json")
 SETTINGS_LOCK = threading.Lock()  # download threads write it too (learned connections per site)
+_SETTINGS_CACHE = [None, None, None, {}]  # [path, mtime_ns, size, parsed_dict]
 
 
 def settings(**changes):
-    """Read the small settings file; with keyword args, update and save it first."""
+    """Read the small settings file (mtime-cached in memory); with keyword args, update and save it first."""
     with SETTINGS_LOCK:
+        path = SETTINGS_FILE
         try:
-            with open(SETTINGS_FILE, encoding="utf-8") as f:
-                s = json.load(f)
-        except (OSError, ValueError):
-            s = {}
+            st = os.stat(path)
+            sig = (path, st.st_mtime_ns, st.st_size)
+        except OSError:
+            sig = (path, None, None)
+        if _SETTINGS_CACHE[0] == sig[0] and _SETTINGS_CACHE[1] == sig[1] and _SETTINGS_CACHE[2] == sig[2]:
+            s = copy.deepcopy(_SETTINGS_CACHE[3])
+        else:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    loaded = json.load(f)
+                s = loaded if isinstance(loaded, dict) else {}
+            except (OSError, ValueError):
+                s = {}
+            _SETTINGS_CACHE[:] = [sig[0], sig[1], sig[2], copy.deepcopy(s)]
         if changes:
             s.update(changes)
-            os.makedirs(os.path.dirname(SETTINGS_FILE) or HOME, exist_ok=True)
-            with open(SETTINGS_FILE + ".tmp", "w", encoding="utf-8") as f:
+            os.makedirs(os.path.dirname(path) or HOME, exist_ok=True)
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(s, f, indent=2)
-            os.replace(SETTINGS_FILE + ".tmp", SETTINGS_FILE)  # all or nothing, never half a file
+            os.replace(path + ".tmp", path)  # all or nothing, never half a file
+            try:
+                st = os.stat(path)
+                _SETTINGS_CACHE[:] = [path, st.st_mtime_ns, st.st_size, copy.deepcopy(s)]
+            except OSError:
+                _SETTINGS_CACHE[:] = [path, None, None, copy.deepcopy(s)]
         return s
 
 
@@ -3282,11 +3341,15 @@ def start_tray():
     threading.Thread(target=TRAY.run, daemon=True).start()
 
     def tooltip():
+        last_title = "FastDL"
         while True:
             busy = [d for d in M.all() if d.status == "downloading"]
-            speed = sum(d.info()["speed"] for d in busy)
-            TRAY.title = f"FastDL - {len(busy)} downloading · {human(speed)}/s" if busy else "FastDL"
-            time.sleep(2)
+            speed = sum(d.info()["speed"] for d in busy) if busy else 0
+            title = f"FastDL - {len(busy)} downloading · {human(speed)}/s" if busy else "FastDL"
+            if title != last_title:
+                TRAY.title = title
+                last_title = title
+            time.sleep(2 if busy else 5)
     threading.Thread(target=tooltip, daemon=True).start()
 
 
@@ -3301,7 +3364,7 @@ def quit_app():
     os._exit(0)
 
 
-_UI_BYTES, _LOGO_BYTES = None, None
+_UI_BYTES, _UI_BYTES_GZ, _LOGO_BYTES = None, None, None
 
 
 import fastdl_tools  # Playlist inspector, ffmpeg media converter/trimmer, safe archive extractor
@@ -3522,7 +3585,8 @@ if __name__ == "__main__":
         threading.Thread(target=ACCOUNT.loop, daemon=True).start()  # sign-in check at start, then daily
         threading.Thread(target=SYNC.loop, daemon=True).start()  # cloud sync for settings + history
         threading.Thread(target=REMOTE.loop, daemon=True).start()  # cross-device remote queue & live status
-        threading.Thread(target=warm_video_engine, daemon=True).start()
+        if not tray_start:
+            threading.Thread(target=warm_video_engine, daemon=True).start()
         # Without the WebView2 runtime pywebview quietly falls back to Windows' ancient built-in engine, which can't
         # draw this UI at all (a blank, unstyled window). So: no window then; the UI opens in the browser instead,
         # and the runtime is installed in the background so the next start gets the real window.

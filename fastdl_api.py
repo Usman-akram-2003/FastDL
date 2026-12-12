@@ -4,6 +4,7 @@ Split out of fastdl.py. It needs the app's state (the download manager M, settin
 would load a second copy when FastDL runs as a script, so fastdl.py hands itself over: `fastdl_api.F = <that module>`.
 Everything of the app is read as F.<name> at request time, which also keeps test patches on `fastdl.X` working."""
 import base64
+import gzip
 import hmac
 import html
 import json
@@ -18,10 +19,24 @@ F = None  # the fastdl module, set by fastdl.py right after it imports this file
 
 
 class API(BaseHTTPRequestHandler):
-    def send(self, code, body, ctype="application/json"):
+    protocol_version = "HTTP/1.1"  # reuse keep-alive sockets with WebView2 & extension instead of TCP churn
+    timeout = 30                   # reap idle keep-alive connections cleanly so daemon threads never pile up
+
+    def send(self, code, body, ctype="application/json", precompressed_gz=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        use_gz = False
+        if "gzip" in (self.headers.get("Accept-Encoding") or "").lower() and not ctype.startswith(("image/", "video/", "audio/")):
+            if precompressed_gz is not None:
+                data = precompressed_gz
+                use_gz = True
+            elif len(data) >= 2048:
+                data = gzip.compress(data, compresslevel=5)
+                use_gz = True
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if use_gz:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("X-Frame-Options", "DENY")  # no other site may frame this page and click for the user
         self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
@@ -61,7 +76,8 @@ class API(BaseHTTPRequestHandler):
             if F._UI_BYTES is None:
                 with open(F.UI_FILE, "rb") as f:
                     F._UI_BYTES = f.read()
-            return self.send(200, F._UI_BYTES, "text/html; charset=utf-8")
+                F._UI_BYTES_GZ = gzip.compress(F._UI_BYTES, compresslevel=6)
+            return self.send(200, F._UI_BYTES, "text/html; charset=utf-8", precompressed_gz=F._UI_BYTES_GZ)
         if self.path == "/logo.png":  # header logo and page icon
             if F._LOGO_BYTES is None:
                 with open(F.LOGO, "rb") as f:
