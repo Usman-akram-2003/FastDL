@@ -2201,8 +2201,13 @@ function statusPill(d) {
   return `<span class="pill ${esc(d.status)}">${labels[d.status] || esc(d.status)}</span>`;
 }
 
+let _lastFiltersHtml = "", _lastHeadMode = "", _lastStatusHtml = "", _lastQuickKey = "";
+let _rowsMode = "", _rowOrderKey = "";
+let _lastAuxFetch = 0, _refreshTimer = 0, _refreshInFlight = false;
+
 function renderFilters() {
   if (cat === "Cloud History") {
+    _lastFiltersHtml = "";
     const syncNote = syncState.last_ok ? `Last synced ${when(syncState.last_ok)}` : (syncState.last_error || "Not synced yet");
     $("filterTabs").innerHTML = `<span class="ftab on">Synced across devices<b>${(syncState.history || []).length}</b></span>
       <span class="muted" style="font-size:11.5px;margin-left:8px">${esc(syncNote)}</span>
@@ -2213,10 +2218,14 @@ function renderFilters() {
     return;
   }
   const base = items.filter(d => inCat(d, cat));
-  $("filterTabs").innerHTML = FILTERS.map(([key, label, fn]) => {
+  const html = FILTERS.map(([key, label, fn]) => {
     const n = base.filter(fn).length;
     return `<button type="button" class="ftab${statusFilter === key ? " on" : ""}" role="tab" aria-selected="${statusFilter === key}" data-f="${key}">${label}${n ? `<b>${n}</b>` : ""}</button>`;
   }).join("");
+  if (html !== _lastFiltersHtml) {
+    _lastFiltersHtml = html;
+    $("filterTabs").innerHTML = html;
+  }
 }
 
 function renderKPIs() {
@@ -2240,14 +2249,39 @@ function renderKPIs() {
     : `${Math.max(1, net.links.length)} network link`;
 }
 
+function _rowParts(d) {
+  const t = typeOf(d), p = pct(d);
+  const actIcon = ACTIVE.has(d.status) ? "pause" : d.status === "done" ? "folder" : "play";
+  const actTitle = ACTIVE.has(d.status) ? "Pause" : d.status === "done" ? "Open folder" : "Resume";
+  const pctText = d.size || d.status === "done" ? Math.round(p) + "%" : d.status === "downloading" ? "…" : "0%";
+  const etaText = d.error ? d.error : d.status === "done" ? (d.extracted_to ? "Extracted" : "Finished") : d.status === "queued" ? "Waiting" : left(d) || "—";
+  const extraBtn = d.status === "done" && d.is_media
+    ? `<button type="button" data-act="convert" title="Convert / Trim (ffmpeg)" aria-label="Convert or trim">${ico("trim")}</button>`
+    : d.status === "done" && d.is_archive
+      ? `<button type="button" data-act="extract" title="${d.extracted_to ? "Open extracted folder" : "Extract archive"}" aria-label="Extract archive">${ico("extract")}</button>`
+      : "";
+  const isSel = d.id === sel;
+  const spdText = d.status === "downloading" && d.speed > 0 ? size(d.speed) + "/s" : "—";
+  const connText = d.status === "downloading" ? String(d.active || "—") : "—";
+  const sizeText = d.size ? size(d.size) : "—";
+  const etaColor = d.error ? "var(--err)" : d.extracted_to ? "var(--ok)" : "var(--fg2)";
+  const etaTitle = d.error || d.extract_error || d.phase || "";
+  const nm = nameOf(d);
+  const fp = [isSel ? 1 : 0, nm, sizeText, p.toFixed(1), pctText, d.status, d.verified, d.scheduled ? 1 : 0, spdText, connText, etaText, etaTitle, d.extracted_to ? 1 : 0, d.is_media ? 1 : 0, d.is_archive ? 1 : 0].join("|");
+  return { t, p, actIcon, actTitle, pctText, etaText, extraBtn, isSel, spdText, connText, sizeText, etaColor, etaTitle, nm, fp };
+}
+
 function renderRows(list) {
   const th = $("tblHead");
-  if (th) {
-    th.innerHTML = cat === "Cloud History"
+  const headMode = cat === "Cloud History" ? "cloud" : "dl";
+  if (th && headMode !== _lastHeadMode) {
+    _lastHeadMode = headMode;
+    th.innerHTML = headMode === "cloud"
       ? `<div>File name</div><div class="r">Size</div><div>Source</div><div>Status</div><div class="r">Platform</div><div class="r"></div><div>Device</div><div>Added</div><div class="r">Get</div>`
       : `<div>File name</div><div class="r">Size</div><div>Progress</div><div>Status</div><div class="r">Speed</div><div class="r">Conn</div><div>Time left</div><div>Added</div><div class="r">Actions</div>`;
   }
   if (cat === "Cloud History") {
+    _rowsMode = "cloud"; _rowOrderKey = "";
     const q = $("q").value.trim().toLowerCase();
     const hist = (syncState.history || []).filter(r => !q || (r.name || "").toLowerCase().includes(q) || (r.url || "").toLowerCase().includes(q) || (r.device_name || "").toLowerCase().includes(q));
     if (!hist.length) {
@@ -2275,34 +2309,60 @@ function renderRows(list) {
     return;
   }
   if (!list.length) {
-    $("rows").innerHTML = `<div class="empty">${online ? (items.length ? "No downloads match this filter." : "No downloads yet. Paste a link above, click <b>Add URL</b>, or drop a <code>.torrent</code> file.") : "FastDL is not running. Start it with <code>python fastdl.py</code>"}</div>`;
+    const emptyHtml = `<div class="empty">${online ? (items.length ? "No downloads match this filter." : "No downloads yet. Paste a link above, click <b>Add URL</b>, or drop a <code>.torrent</code> file.") : "FastDL is not running. Start it with <code>python fastdl.py</code>"}</div>`;
+    if (_rowsMode !== "empty" || $("rows").innerHTML !== emptyHtml) {
+      _rowsMode = "empty"; _rowOrderKey = "";
+      $("rows").innerHTML = emptyHtml;
+    }
     return;
   }
-  $("rows").innerHTML = list.map(d => {
-    const t = typeOf(d), p = pct(d);
-    const actIcon = ACTIVE.has(d.status) ? "pause" : d.status === "done" ? "folder" : "play";
-    const actTitle = ACTIVE.has(d.status) ? "Pause" : d.status === "done" ? "Open folder" : "Resume";
-    const pctText = d.size || d.status === "done" ? Math.round(p) + "%" : d.status === "downloading" ? "…" : "0%";
-    const etaText = d.error ? d.error : d.status === "done" ? (d.extracted_to ? "Extracted" : "Finished") : d.status === "queued" ? "Waiting" : left(d) || "—";
-    const extraBtn = d.status === "done" && d.is_media
-      ? `<button type="button" data-act="convert" title="Convert / Trim (ffmpeg)" aria-label="Convert or trim">${ico("trim")}</button>`
-      : d.status === "done" && d.is_archive
-        ? `<button type="button" data-act="extract" title="${d.extracted_to ? "Open extracted folder" : "Extract archive"}" aria-label="Extract archive">${ico("extract")}</button>`
-        : "";
-    return `<div class="grid row${d.id === sel ? " sel" : ""}" role="option" aria-selected="${d.id === sel}" tabindex="${d.id === sel ? 0 : -1}" data-id="${d.id}">
-      <div class="name"><span class="ftile" style="color:${t.color};background:${t.color}22">${ico(t.icon)}</span><span title="${esc(nameOf(d))}">${esc(nameOf(d))}</span></div>
-      <div class="r">${d.size ? size(d.size) : "—"}</div>
-      <div><div class="pb ${esc(d.status)}"><i style="width:${p.toFixed(1)}%"></i><span>${pctText}</span></div></div>
+  const orderKey = list.map(d => d.id).join(",");
+  const hostEl = $("rows");
+  if (_rowsMode === "dl" && _rowOrderKey === orderKey && hostEl.children.length === list.length) {
+    // In-place DOM patch: touch only rows whose data changed (preserves scroll, hover, focus, zero full-table reflows)
+    for (let i = 0; i < list.length; i++) {
+      const d = list[i], el = hostEl.children[i], r = _rowParts(d);
+      if (el.dataset.fp === r.fp) continue;
+      el.dataset.fp = r.fp;
+      el.classList.toggle("sel", r.isSel);
+      el.setAttribute("aria-selected", String(r.isSel));
+      el.tabIndex = r.isSel ? 0 : -1;
+      const cells = el.children;
+      const nameSpan = cells[0].children[1];
+      if (nameSpan && nameSpan.textContent !== r.nm) { nameSpan.textContent = r.nm; nameSpan.title = r.nm; }
+      if (cells[1].textContent !== r.sizeText) cells[1].textContent = r.sizeText;
+      const pb = cells[2].firstElementChild;
+      if (pb) {
+        const pbCls = `pb ${d.status}`;
+        if (pb.className !== pbCls) pb.className = pbCls;
+        pb.firstElementChild.style.width = r.p.toFixed(1) + "%";
+        if (pb.lastElementChild.textContent !== r.pctText) pb.lastElementChild.textContent = r.pctText;
+      }
+      const pillHtml = statusPill(d);
+      if (cells[3].innerHTML !== pillHtml) cells[3].innerHTML = pillHtml;
+      if (cells[4].textContent !== r.spdText) cells[4].textContent = r.spdText;
+      if (cells[5].textContent !== r.connText) cells[5].textContent = r.connText;
+      if (cells[6].textContent !== r.etaText) cells[6].textContent = r.etaText;
+      cells[6].style.color = r.etaColor;
+      if (cells[6].title !== r.etaTitle) cells[6].title = r.etaTitle;
+      const actsHtml = `${r.extraBtn}<button type="button" data-act="toggle" title="${r.actTitle}" aria-label="${r.actTitle}">${ico(r.actIcon)}</button><button type="button" data-act="del" title="Delete" aria-label="Delete">${ico("trash")}</button>`;
+      if (cells[8].innerHTML !== actsHtml) cells[8].innerHTML = actsHtml;
+    }
+    return;
+  }
+  _rowsMode = "dl"; _rowOrderKey = orderKey;
+  hostEl.innerHTML = list.map(d => {
+    const r = _rowParts(d);
+    return `<div class="grid row${r.isSel ? " sel" : ""}" role="option" aria-selected="${r.isSel}" tabindex="${r.isSel ? 0 : -1}" data-id="${d.id}" data-fp="${esc(r.fp)}">
+      <div class="name"><span class="ftile" style="color:${r.t.color};background:${r.t.color}22">${ico(r.t.icon)}</span><span title="${esc(r.nm)}">${esc(r.nm)}</span></div>
+      <div class="r">${r.sizeText}</div>
+      <div><div class="pb ${esc(d.status)}"><i style="width:${r.p.toFixed(1)}%"></i><span>${r.pctText}</span></div></div>
       <div>${statusPill(d)}</div>
-      <div class="r">${d.status === "downloading" && d.speed > 0 ? size(d.speed) + "/s" : "—"}</div>
-      <div class="r muted">${d.status === "downloading" ? (d.active || "—") : "—"}</div>
-      <div style="${d.error ? "color:var(--err)" : d.extracted_to ? "color:var(--ok)" : "color:var(--fg2)"}" title="${esc(d.error || d.extract_error || d.phase || "")}">${esc(etaText)}</div>
+      <div class="r">${r.spdText}</div>
+      <div class="r muted">${r.connText}</div>
+      <div style="color:${r.etaColor}" title="${esc(r.etaTitle)}">${esc(r.etaText)}</div>
       <div class="muted">${when(d.added)}</div>
-      <div class="row-acts">
-        ${extraBtn}
-        <button type="button" data-act="toggle" title="${actTitle}" aria-label="${actTitle}">${ico(actIcon)}</button>
-        <button type="button" data-act="del" title="Delete" aria-label="Delete">${ico("trash")}</button>
-      </div>
+      <div class="row-acts">${r.extraBtn}<button type="button" data-act="toggle" title="${r.actTitle}" aria-label="${r.actTitle}">${ico(r.actIcon)}</button><button type="button" data-act="del" title="Delete" aria-label="Delete">${ico("trash")}</button></div>
     </div>`;
   }).join("");
 }
@@ -2820,7 +2880,7 @@ function renderToolbar(d) {
 function renderStatus() {
   const n = s => items.filter(d => d.status === s).length;
   const speed = items.reduce((a, d) => a + (d.status === "downloading" ? d.speed : 0), 0);
-  $("status").innerHTML = online
+  const html = online
     ? `${accountEmail ? `<span><span class="dot">●</span> ${esc(accountEmail)}${accountPlan === "pro" ? `<span class="sb-pro" title="FastDL Pro">PRO</span>` : ""}</span>` : `<span><span class="dot">●</span> ${n("downloading")} downloading</span>`}
        <span>${items.length} download${items.length === 1 ? "" : "s"}</span>
        ${sched.enabled ? `<span>Scheduler: <b>${esc(sched.start)}${sched.stop ? "–" + esc(sched.stop) : ""}</b> · ${sched.waiting} waiting</span>` : ""}
@@ -2836,6 +2896,10 @@ function renderStatus() {
        <span><b>↓ ${size(speed)}/s</b></span>
        ${appOpts.version ? `<span>v${esc(appOpts.version)}</span>` : ""}`
     : `<span><span class="dot off">●</span> FastDL is not running</span>`;
+  if (html !== _lastStatusHtml) {
+    _lastStatusHtml = html;
+    $("status").innerHTML = html;
+  }
 }
 
 function relAgo(iso) {
@@ -2856,14 +2920,19 @@ function renderQuickTargets() {
   if (!others.length) {
     selEl.hidden = true;
     selEl.value = "";
+    _lastQuickKey = "";
     if ($("quickGoLbl")) $("quickGoLbl").textContent = "Download";
     return;
   }
   const prev = selEl.value;
   selEl.hidden = false;
-  selEl.innerHTML = `<option value="">This PC</option>` + others.map(d =>
-    `<option value="${esc(d.device_key)}">${d.online ? "● " : "○ "}Send to ${esc(d.name)}</option>`
-  ).join("");
+  const key = others.map(d => `${d.device_key}:${d.online ? 1 : 0}:${d.name}`).join("|");
+  if (key !== _lastQuickKey) {
+    _lastQuickKey = key;
+    selEl.innerHTML = `<option value="">This PC</option>` + others.map(d =>
+      `<option value="${esc(d.device_key)}">${d.online ? "● " : "○ "}Send to ${esc(d.name)}</option>`
+    ).join("");
+  }
   if (prev && others.some(d => d.device_key === prev)) selEl.value = prev;
   else if (cat === "My Devices" && selectedRemoteDevice && others.some(d => d.device_key === selectedRemoteDevice)) selEl.value = selectedRemoteDevice;
   else selEl.value = "";
@@ -3032,12 +3101,21 @@ function render() {
   if (focused) document.querySelector(`.row[data-id="${sel}"]`)?.focus();
 }
 
-async function refresh() {
+async function refresh(full = false) {
+  if (_refreshInFlight) return;
+  _refreshInFlight = true;
   try {
-    let cats;
-    [items, net, power, sched, cats, upd, syncState] = await Promise.all(["/api/downloads", "/api/links", "/api/power", "/api/schedule", "/api/categories", "/api/update", "/api/sync"]
-      .map(u => fetch(u).then(r => r.json())));
-    customCats = cats.custom;
+    const now = Date.now();
+    const needAux = full || !loaded || (now - _lastAuxFetch >= 15000);
+    if (needAux) {
+      let cats;
+      [items, net, power, sched, cats, upd, syncState] = await Promise.all(["/api/downloads", "/api/links", "/api/power", "/api/schedule", "/api/categories", "/api/update", "/api/sync"]
+        .map(u => fetch(u).then(r => r.json())));
+      customCats = cats.custom;
+      _lastAuxFetch = now;
+    } else {
+      items = await fetch("/api/downloads").then(r => r.json());
+    }
     online = true;
     const liveIds = new Set(items.map(d => d.id));
     for (const id of speedHist.keys()) if (!liveIds.has(id)) speedHist.delete(id);
@@ -3049,6 +3127,7 @@ async function refresh() {
     }
   }
   catch { online = false; }
+  finally { _refreshInFlight = false; }
   // a download that appeared since last time (browser extension, video button, Add URL) gets its window, like IDM
   if (SOLO) {
     if (!loaded) showProgress(SOLO);
@@ -3060,6 +3139,18 @@ async function refresh() {
   }
   loaded = true;
   render();
+  if (!DIALOG) scheduleRefresh();
+}
+
+function scheduleRefresh() {
+  clearTimeout(_refreshTimer);
+  if (document.hidden) return;
+  const busy = Boolean(SOLO) || items.some(d => ACTIVE.has(d.status));
+  // Active downloads: 500 ms (2x smoother bars & graphs). Idle: 4000 ms (>90% less localhost traffic & near-zero CPU).
+  const delay = busy ? 500 : (cat === "My Devices" ? 2000 : 4000);
+  _refreshTimer = setTimeout(() => {
+    if (!document.hidden) { refresh(false); refreshRemote(false); }
+  }, delay);
 }
 
 // ---- interactions ----
@@ -3235,7 +3326,7 @@ $("bTheme").onclick = async () => {
   try { await post("/api/settings", { theme: next }); } catch {}
 };
 
-const run = async (fn) => { await fn(); refresh(); };
+const run = async (fn) => { await fn(); refresh(true); };
 $("bResume").onclick = () => run(() => act(sel, "resume"));
 $("bPause").onclick = () => run(() => act(sel, "pause"));
 $("bPauseAll").onclick = () => run(() => Promise.all(items.filter(d => ACTIVE.has(d.status)).map(d => act(d.id, "pause"))));
@@ -3811,9 +3902,18 @@ if (!DIALOG && !SOLO) {
     if (!r.ok) { $("optErr").textContent = a.error || "Couldn't delete the account."; return; }
     $("opt").close(); showAccount(a);
   };
-  const watch = async () => showAccount(await accountState());
+  let accTimer = 0;
+  const watch = async () => {
+    const a = await accountState();
+    showAccount(a);
+    clearTimeout(accTimer);
+    if (!document.hidden) {
+      // Fast 2 s poll while waiting for sign-in; calm 30 s cadence once signed in
+      accTimer = setTimeout(watch, (a.required && !a.allowed) || a.waiting ? 2000 : 30000);
+    }
+  };
   watch();
-  setInterval(() => { if (!document.hidden) watch(); }, 3000); // also notices the browser finishing the sign-in
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) watch(); else clearTimeout(accTimer); });
 }
 
 // The splash: on every app launch and whenever FastDL is reopened from the tray/Desktop/Start (called via
@@ -3860,11 +3960,13 @@ if (!DIALOG) { // the Download File Info window doesn't need the live list
     }).catch(() => alert("Could not load browser links. Send them again from your browser."));
     history.replaceState(null, "", location.pathname);
   }
-  refresh();
+  refresh(true);
   refreshRemote(true);
-  // hidden in the tray or minimized: stop asking every second (no CPU in the background); catch up on return
-  setInterval(() => { if (!document.hidden) { refresh(); refreshRemote(false); } }, 1000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { refresh(); refreshRemote(false); } });
+  // Hidden in the tray or minimized: pause timers completely (0% background CPU); catch up immediately on return
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) { refresh(true); refreshRemote(false); }
+    else clearTimeout(_refreshTimer);
+  });
 }
 </script>
 </body>

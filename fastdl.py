@@ -1936,7 +1936,8 @@ _extractors = None
 _KNOWN_VIDEO_DOMAINS = {
     "youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "bilibili.com",
     "tiktok.com", "twitch.tv", "facebook.com", "fb.watch", "instagram.com",
-    "twitter.com", "x.com", "reddit.com", "ok.ru", "vk.com", "rumble.com"
+    "twitter.com", "x.com", "reddit.com", "ok.ru", "vk.com", "rumble.com",
+    "soundcloud.com", "streamable.com", "ted.com", "kick.com", "loom.com",
 }
 
 
@@ -1945,6 +1946,9 @@ def is_video_site(url):
     host = site_of(url)
     if any(host == d or host.endswith("." + d) for d in _KNOWN_VIDEO_DOMAINS):
         return True
+    # Direct file links (.zip, .exe, .iso, .mp4, .pdf, ...) never need yt-dlp's ~1800 site extractors (~1-2 s + 50 MB RAM)
+    if looks_like_file(url):
+        return False
     try:
         import yt_dlp
     except ImportError:
@@ -2039,8 +2043,10 @@ def recall_extraction(url):
     return None
 
 
-FORMATS_CACHE = {}  # (page url, stream urls) -> (when, result): a slow lookup isn't repeated for a couple of minutes
-FORMATS_CACHE_MIN, FORMATS_CACHE_TTL = 1.0, 120  # only lookups that took this long are kept; seconds they stay valid
+FORMATS_CACHE = {}  # (page url, stream urls) -> (when, result): a slow lookup isn't repeated for 5 minutes
+FORMATS_CACHE_MIN, FORMATS_CACHE_TTL = 0.5, 300  # seconds: cache lookups >= 0.5 s for 5 minutes
+_FORMATS_LOCK = threading.Lock()
+_FORMATS_INFLIGHT = {}  # key -> [Event, result_or_None]: deduplicate concurrent hover + click lookups
 
 
 def warm_video_engine():
@@ -2053,18 +2059,42 @@ def warm_video_engine():
 
 def formats(url, headers=None, streams=(), title=None):
     """Quality menu for the video button. The same page asked again (hover, then click; or two tabs) gets the
-    earlier answer instead of another 5-10 s lookup. Errors are never kept: they deserve a fresh try."""
+    earlier answer or joins the in-flight lookup instead of spawning duplicate yt-dlp runs. Errors are never kept."""
     key = (url, tuple(sorted({str(s.get("url")) for s in streams if isinstance(s, dict) and not s.get("isSegment")})))
-    hit = FORMATS_CACHE.get(key)
-    if hit and time.monotonic() - hit[0] < FORMATS_CACHE_TTL:
-        return hit[1]
+    wait_slot = None
+    with _FORMATS_LOCK:
+        hit = FORMATS_CACHE.get(key)
+        if hit and time.monotonic() - hit[0] < FORMATS_CACHE_TTL:
+            return hit[1]
+        existing = _FORMATS_INFLIGHT.get(key)
+        if existing is not None:
+            wait_slot = existing
+        else:
+            slot = [threading.Event(), None]
+            _FORMATS_INFLIGHT[key] = slot
+    if wait_slot is not None:
+        wait_slot[0].wait(timeout=45)
+        if wait_slot[1] is not None:
+            return wait_slot[1]
+        # In-flight lookup failed or produced nothing: fall through to a fresh lookup
+        return _formats(url, headers, streams, title)
     began = time.monotonic()
-    result = _formats(url, headers, streams, title)
-    if not result.get("error") and result.get("items") and time.monotonic() - began >= FORMATS_CACHE_MIN:
-        for k in [k for k, v in FORMATS_CACHE.items() if time.monotonic() - v[0] >= FORMATS_CACHE_TTL]:
-            del FORMATS_CACHE[k]
-        FORMATS_CACHE[key] = (time.monotonic(), result)
-    return result
+    result = None
+    try:
+        result = _formats(url, headers, streams, title)
+        if not result.get("error") and result.get("items") and time.monotonic() - began >= FORMATS_CACHE_MIN:
+            with _FORMATS_LOCK:
+                now = time.monotonic()
+                for k in [k for k, v in FORMATS_CACHE.items() if now - v[0] >= FORMATS_CACHE_TTL]:
+                    del FORMATS_CACHE[k]
+                FORMATS_CACHE[key] = (now, result)
+        return result
+    finally:
+        with _FORMATS_LOCK:
+            slot[1] = result
+            slot[0].set()
+            if _FORMATS_INFLIGHT.get(key) is slot:
+                del _FORMATS_INFLIGHT[key]
 
 
 def _formats(url, headers=None, streams=(), title=None):

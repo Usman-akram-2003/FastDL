@@ -178,6 +178,41 @@ class QualityLookupTests(unittest.TestCase):
             rt = fastdl.ytdlp_js_runtimes()
             self.assertEqual(rt, {'js_runtimes': {'deno': {'path': 'C:/tools/deno.exe'}, 'node': {'path': 'C:/tools/node.exe'}}})
 
+    def test_concurrent_formats_lookups_deduplicate_into_one_extraction(self):
+        import threading, time as _t
+        calls = [0]
+        def slow_extract(url, download=False, process=False):
+            calls[0] += 1
+            _t.sleep(0.15)
+            return {'title': 'Dedup', 'formats': [{'format_id': '18', 'height': 360, 'vcodec': 'avc1', 'acodec': 'aac',
+                                                   'ext': 'mp4', 'protocol': 'https'}]}
+        fastdl.FORMATS_CACHE.clear(); fastdl.INFO_CACHE.clear()
+        with patch('yt_dlp.YoutubeDL') as factory, patch.object(fastdl, 'ytdlp_auth', return_value={}):
+            ex = factory.return_value.__enter__.return_value
+            ex.extract_info.side_effect = slow_extract
+            ex.process_ie_result.side_effect = lambda r, download=False: r
+            out = []
+            def worker():
+                out.append(fastdl.formats('https://www.youtube.com/watch?v=dedup99', streams=[]))
+            t1 = threading.Thread(target=worker); t2 = threading.Thread(target=worker)
+            t1.start(); _t.sleep(0.03); t2.start()
+            t1.join(); t2.join()
+            self.assertEqual(len(out), 2)
+            self.assertEqual(calls[0], 1, 'concurrent hover + click must share one yt-dlp extraction')
+            self.assertIs(out[0], out[1])
+        fastdl.FORMATS_CACHE.clear(); fastdl.INFO_CACHE.clear()
+
+    def test_direct_file_url_skips_loading_all_ytdlp_extractors(self):
+        old = fastdl._extractors
+        fastdl._extractors = None
+        try:
+            with patch('yt_dlp.extractor.gen_extractor_classes', side_effect=AssertionError('must not load 1800 extractors')):
+                self.assertFalse(fastdl.is_video_site('https://cdn.example.org/files/ubuntu.iso'))
+                self.assertFalse(fastdl.is_video_site('https://cdn.example.org/files/archive.zip'))
+                self.assertTrue(fastdl.is_video_site('https://www.youtube.com/watch?v=abc'))
+        finally:
+            fastdl._extractors = old
+
 
 if __name__ == '__main__':
     unittest.main()

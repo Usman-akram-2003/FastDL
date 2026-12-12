@@ -28,17 +28,35 @@ def format_size(f, info):
     return None, False
 
 
+_SIZE_CACHE = {}  # url -> (when, bytes)
+_SIZE_CACHE_TTL = 300
+_SIZE_LOCK = threading.Lock()
+
+
 def probe_quality_sizes(info):
-    """Bounded, parallel range probes for a few direct files lacking size/bitrate."""
+    """Bounded, parallel range probes for a few direct files lacking size/bitrate (with 5-minute RAM cache)."""
     if info.get("is_live"):
         return
-    candidates = [f for f in reversed(info.get("formats") or [info]) if f.get("protocol") in ("http", "https")
-                  and str(f.get("url", "")).startswith(("http://", "https://")) and not format_size(f, info)[0]][:3]
+    now = time.monotonic()
+    candidates = []
+    for f in reversed(info.get("formats") or [info]):
+        if f.get("protocol") not in ("http", "https") or not str(f.get("url", "")).startswith(("http://", "https://")) or format_size(f, info)[0]:
+            continue
+        with _SIZE_LOCK:
+            hit = _SIZE_CACHE.get(f["url"])
+        if hit and now - hit[0] < _SIZE_CACHE_TTL:
+            f["filesize"] = hit[1]
+            continue
+        candidates.append(f)
+        if len(candidates) >= 3:
+            break
+    if not candidates:
+        return
     results, lock = [], threading.Lock()
     def check(f):
         try:
             headers = {**(f.get("http_headers") or info.get("http_headers") or {}), "Range": "bytes=0-0", "Accept-Encoding": "identity"}
-            with urllib.request.urlopen(urllib.request.Request(f["url"], headers=headers), timeout=3) as response:
+            with urllib.request.urlopen(urllib.request.Request(f["url"], headers=headers), timeout=2.5) as response:
                 ctype = response.headers.get("Content-Type", "").lower()
                 if any(t in ctype for t in ("mpegurl", "dash+xml", "text/html", "application/json")):
                     return  # a playlist or error page's length is not the movie size
@@ -49,15 +67,21 @@ def probe_quality_sizes(info):
                         results.append((f, int(total)))
         except Exception:
             pass  # optional metadata must not prevent listing qualities
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + 2.5
     threads = [threading.Thread(target=check, args=(f,), daemon=True) for f in candidates]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(max(0, deadline - time.monotonic()))
     with lock:
-        for f, total in results:
-            f["filesize"] = total
+        done_at = time.monotonic()
+        with _SIZE_LOCK:
+            if len(_SIZE_CACHE) > 256:
+                for k in [k for k, v in _SIZE_CACHE.items() if done_at - v[0] >= _SIZE_CACHE_TTL]:
+                    del _SIZE_CACHE[k]
+            for f, total in results:
+                f["filesize"] = total
+                _SIZE_CACHE[f["url"]] = (done_at, total)
 
 
 def quality_items(info, probe_sizes=False):
