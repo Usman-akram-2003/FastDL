@@ -1160,7 +1160,21 @@
   #signin img { width: 64px; height: 64px; border-radius: 14px; }
   #signin h2 { margin: 14px 0 6px; font-size: 21px; }
   #signin p { color: var(--muted); margin: 0 0 18px; }
-  #signin .btn { height: 40px; padding: 0 22px; }
+  #signin .btn { height: 40px; padding: 0 22px; width: 100%; justify-content: center; }
+  .si-or { display: flex; align-items: center; gap: 10px; margin: 12px 0; color: var(--muted); font-size: 12px; }
+  .si-or::before, .si-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .si-otp { width: 100%; height: 46px; text-align: center; font-size: 22px; font-weight: 700; letter-spacing: .38em; font-family: "Cascadia Code", Consolas, monospace; margin: 0 0 14px; }
+  .si-shield { width: 54px; height: 54px; border-radius: 14px; margin: 0 auto 12px; display: inline-flex; align-items: center; justify-content: center; background: rgba(63,185,80,.14); color: var(--ok, #3fb950); border: 1px solid rgba(63,185,80,.35); }
+  .sec-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 99px; }
+  .sec-pill.ok { background: rgba(63,185,80,.14); color: #3fb950; border: 1px solid rgba(63,185,80,.35); }
+  body[data-theme="light"] .sec-pill.ok { color: #1a7f37; background: rgba(26,127,55,.10); border-color: rgba(26,127,55,.28); }
+  .sec-pill.off { background: var(--surface2, rgba(255,255,255,.04)); color: var(--muted); border: 1px solid var(--line); }
+  .mfa-setup { display: flex; gap: 14px; align-items: center; margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .mfa-setup[hidden] { display: none; }
+  .mfa-qr { width: 124px; height: 124px; border-radius: 8px; background: #fff; padding: 6px; flex: none; object-fit: contain; }
+  .mfa-secret { font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; letter-spacing: .08em; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); word-break: break-all; }
+  .pk-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .pk-row:first-child { border-top: 0; padding-top: 2px; }
 
   @media (max-width: 1040px) {
     .command-strip { grid-template-columns: 1fr; }
@@ -1373,11 +1387,25 @@
 <div class="app">
   <div id="signin" role="dialog" aria-modal="true" aria-labelledby="siTitle" hidden>
     <div class="card">
-      <img src="/logo.png" alt="">
-      <h2 id="siTitle">Sign in to FastDL</h2>
-      <p id="siText">FastDL is free. Sign in once with your Google account to start downloading.</p>
-      <button class="btn primary" id="siGo">Sign in with Google</button>
-      <p class="muted" id="siWait" hidden style="margin-top:14px">Finish signing in in your browser, then come back here.</p>
+      <div id="siNormal">
+        <img src="/logo.png" alt="">
+        <h2 id="siTitle">Sign in to FastDL</h2>
+        <p id="siText">FastDL is free. Sign in once with your Google account or a saved Passkey to start downloading.</p>
+        <button class="btn primary" id="siGo">Sign in with Google</button>
+        <div class="si-or">or</div>
+        <button class="btn" id="siPasskey">Sign in with Passkey</button>
+        <p class="muted" id="siWait" hidden style="margin-top:14px">Finish signing in in your browser, then come back here.</p>
+        <p id="siErr" hidden style="color:var(--err);margin-top:12px;font-size:12.5px"></p>
+      </div>
+      <div id="siMfa" hidden>
+        <div class="si-shield" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <h2>Two-Factor Verification</h2>
+        <p id="siMfaText">Enter the 6-digit code from your authenticator app.</p>
+        <input id="siMfaCode" class="si-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="6-digit 2FA code">
+        <button class="btn primary" id="siMfaVerify">Verify &amp; Continue</button>
+        <button class="btn" id="siMfaSignOut" style="margin-top:8px;height:34px;font-size:12.5px">Use another account</button>
+        <p id="siMfaErr" hidden style="color:var(--err);margin-top:10px;font-size:12.5px"></p>
+      </div>
     </div>
   </div>
   <div class="toolbar" role="toolbar" aria-label="Actions">
@@ -1744,6 +1772,48 @@
               <button type="button" class="btn" id="oSyncClear">Clear cloud history</button>
             </div>
             <small class="muted" id="oSyncMsg"></small>
+          </div>
+          <div class="scard">
+            <div class="pt-inline" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+              <div class="pt-inline" style="gap:8px">
+                <div class="slbl" style="margin:0">Two-Factor Authentication (2FA)</div>
+                <span id="oMfaBadge" class="sec-pill off">Off</span>
+              </div>
+              <div class="pt-inline">
+                <button type="button" class="btn primary" id="oMfaEnable">Enable 2FA</button>
+                <button type="button" class="btn" id="oMfaDisable" style="color:var(--err)" hidden>Disable 2FA</button>
+              </div>
+            </div>
+            <small class="muted">Protect sign-ins with a 6-digit code from Google Authenticator, Authy, or 1Password.</small>
+            <div id="oMfaSetup" class="mfa-setup" hidden>
+              <img id="oMfaQr" class="mfa-qr" alt="2FA QR code">
+              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
+                <small class="muted">Scan with your authenticator app, or enter this key manually:</small>
+                <div class="pt-inline" style="gap:6px">
+                  <code id="oMfaSecret" class="mfa-secret" style="flex:1"></code>
+                  <button type="button" class="btn" id="oMfaCopy" style="flex:none">Copy</button>
+                </div>
+                <div class="pt-inline" style="gap:6px">
+                  <input id="oMfaConfirmCode" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="width:130px;flex:none;font-family:Consolas,monospace;letter-spacing:.15em;text-align:center">
+                  <button type="button" class="btn primary" id="oMfaConfirmBtn">Confirm 2FA</button>
+                  <button type="button" class="btn" id="oMfaCancelBtn">Cancel</button>
+                </div>
+              </div>
+            </div>
+            <div id="oMfaDisableBox" class="pt-inline" style="margin-top:10px;gap:6px" hidden>
+              <input id="oMfaDisableCode" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit code" style="width:150px;flex:none;font-family:Consolas,monospace;letter-spacing:.15em;text-align:center">
+              <button type="button" class="btn" id="oMfaDisableGo" style="color:var(--err)">Confirm Disable</button>
+              <button type="button" class="btn" id="oMfaDisableCancel">Cancel</button>
+            </div>
+            <small id="oMfaMsg" class="muted" style="display:block;margin-top:6px"></small>
+          </div>
+          <div class="scard">
+            <div class="pt-inline" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+              <div class="slbl" style="margin:0">Passkeys (Windows Hello &amp; Phones)</div>
+              <button type="button" class="btn primary" id="oPkAdd">Add Passkey</button>
+            </div>
+            <small class="muted" id="oPkMsg">Sign in without Google redirects using Windows Hello, fingerprint, face, or a security key.</small>
+            <div id="oPkList" style="margin-top:8px"></div>
           </div>
         </div>
 
@@ -3385,6 +3455,7 @@ $("bOptions").onclick = async () => {
   accountState().then(a => {
     if ($("oAccountTab")) $("oAccountTab").hidden = !a.email;
     $("oAccount").textContent = a.email ? `Signed in as ${a.email}` : "";
+    if (a.email && typeof loadAccountSecurity === "function") loadAccountSecurity();
     const pb = $("oPlanBadge"), pm = $("oPlanMeta");
     if (pb && pm) {
       const pro = a.plan === "pro";
@@ -3873,8 +3944,55 @@ $("bUpdates").onclick = async () => {
   $("upd").showModal();
 };
 
-// ---- account: Google sign-in (required once FastDL's sign-in server is set up) ----
+// ---- account: Google & Passkey sign-in + 2FA (TOTP) ----
 const accountState = () => post("/api/account").then(r => r.json()).catch(() => ({}));
+let mfaEnrollFactorId = "";
+
+function renderSecurityUI(sec) {
+  const badge = $("oMfaBadge"), enBtn = $("oMfaEnable"), disBtn = $("oMfaDisable");
+  if (!badge) return;
+  const on = !!sec.mfa_enabled;
+  badge.className = "sec-pill " + (on ? "ok" : "off");
+  badge.textContent = on ? "2FA Active" : "Off";
+  enBtn.hidden = on;
+  disBtn.hidden = !on;
+  if (on) $("oMfaSetup").hidden = true;
+  const list = $("oPkList"), msg = $("oPkMsg"), addBtn = $("oPkAdd");
+  if (!list) return;
+  const pks = Array.isArray(sec.passkeys) ? sec.passkeys : [];
+  if (sec.passkeys_enabled === false) {
+    msg.textContent = "Passkeys aren't enabled on the server yet (enable in Supabase → Authentication → Passkeys).";
+    addBtn.disabled = false;
+  } else if (!pks.length) {
+    msg.textContent = "No passkeys added yet. Add one to sign in instantly with Windows Hello or your phone.";
+  } else {
+    msg.textContent = `${pks.length} passkey${pks.length === 1 ? "" : "s"} linked to this account.`;
+  }
+  list.innerHTML = pks.map(pk => `
+    <div class="pk-row">
+      <div>
+        <div style="font-size:12.5px;font-weight:600">${esc(pk.name || "Passkey")}</div>
+        <small class="muted">${pk.created_at ? "Added " + esc(String(pk.created_at).slice(0, 10)) : "Registered passkey"}</small>
+      </div>
+      <button type="button" class="btn pk-del" data-pkid="${esc(pk.id)}" style="color:var(--err);height:28px;padding:0 10px;font-size:11.5px">Remove</button>
+    </div>`).join("");
+  list.querySelectorAll(".pk-del").forEach(btn => {
+    btn.onclick = async () => {
+      if (!confirm("Remove this passkey from your FastDL account?")) return;
+      btn.disabled = true;
+      const r = await post("/api/account/passkey/delete", { id: btn.dataset.pkid });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) { $("oPkMsg").textContent = data.error || "Couldn't remove passkey."; btn.disabled = false; return; }
+      renderSecurityUI(data);
+    };
+  });
+}
+
+async function loadAccountSecurity() {
+  const r = await post("/api/account/security");
+  if (r.ok) renderSecurityUI(await r.json().catch(() => ({})));
+}
+
 function showAccount(a) {
   const nextEmail = a.email || "", nextPlan = a.plan === "pro" ? "pro" : "free", nextUntil = a.plan_until || null;
   if (nextEmail !== accountEmail || nextPlan !== accountPlan || nextUntil !== accountPlanUntil) {
@@ -3884,16 +4002,115 @@ function showAccount(a) {
   const out = a.required && !a.allowed;
   $("signin").hidden = !out;
   if (!out) return;
+  const mfa = !!a.mfa_required;
+  $("siNormal").hidden = mfa;
+  $("siMfa").hidden = !mfa;
+  if (mfa) {
+    $("siMfaText").textContent = a.email
+      ? `Enter the 6-digit code from your authenticator app for ${a.email}.`
+      : "Enter the 6-digit code from your authenticator app.";
+    if (document.activeElement !== $("siMfaCode")) $("siMfaCode").focus();
+    return;
+  }
   const off = a.status === "disabled";
   $("siTitle").textContent = off ? "Account deactivated" : "Sign in to FastDL";
-  $("siText").textContent = a.message || "FastDL is free. Sign in once with your Google account to start downloading.";
+  $("siText").textContent = a.message || "FastDL is free. Sign in once with your Google account or a saved Passkey to start downloading.";
   $("siGo").textContent = off ? "Use another Google account" : "Sign in with Google";
   $("siWait").hidden = !a.waiting;
 }
 if (!DIALOG && !SOLO) {
   $("siGo").onclick = async () => {
+    $("siErr").hidden = true;
     if ((await accountState()).status === "disabled") await post("/api/account/signout");
     showAccount(await post("/api/account/signin").then(r => r.json()).catch(() => ({})));
+  };
+  $("siPasskey").onclick = async () => {
+    $("siErr").hidden = true;
+    if ((await accountState()).status === "disabled") await post("/api/account/signout");
+    const r = await post("/api/account/passkey/signin");
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) { $("siErr").textContent = data.error || "Couldn't start Passkey sign-in."; $("siErr").hidden = false; return; }
+    showAccount(data);
+  };
+  const submitLoginMfa = async () => {
+    $("siMfaErr").hidden = true;
+    const code = $("siMfaCode").value.replace(/\s+/g, "");
+    if (!/^\d{6}$/.test(code)) { $("siMfaErr").textContent = "Enter the 6-digit code from your authenticator app."; $("siMfaErr").hidden = false; return; }
+    $("siMfaVerify").disabled = true;
+    const r = await post("/api/account/mfa/verify", { code });
+    const data = await r.json().catch(() => ({}));
+    $("siMfaVerify").disabled = false;
+    if (!r.ok) { $("siMfaErr").textContent = data.error || "Invalid code. Try again."; $("siMfaErr").hidden = false; $("siMfaCode").select(); return; }
+    $("siMfaCode").value = "";
+    showAccount(data);
+    refresh(true);
+  };
+  $("siMfaVerify").onclick = submitLoginMfa;
+  $("siMfaCode").onkeydown = e => { if (e.key === "Enter") submitLoginMfa(); };
+  $("siMfaSignOut").onclick = async () => {
+    $("siMfaCode").value = "";
+    $("siMfaErr").hidden = true;
+    showAccount(await post("/api/account/signout").then(r => r.json()).catch(() => ({})));
+  };
+  $("oMfaEnable").onclick = async () => {
+    $("oMfaMsg").textContent = "Generating 2FA setup key...";
+    $("oMfaEnable").disabled = true;
+    const r = await post("/api/account/mfa/enroll");
+    const data = await r.json().catch(() => ({}));
+    $("oMfaEnable").disabled = false;
+    if (!r.ok) { $("oMfaMsg").textContent = data.error || "Couldn't start 2FA setup."; return; }
+    mfaEnrollFactorId = data.id || "";
+    const qr = String(data.qr_code || "");
+    $("oMfaQr").src = qr.startsWith("data:") ? qr : ("data:image/svg+xml;charset=utf-8," + encodeURIComponent(qr));
+    $("oMfaSecret").textContent = data.secret || "";
+    $("oMfaConfirmCode").value = "";
+    $("oMfaSetup").hidden = false;
+    $("oMfaMsg").textContent = "";
+    $("oMfaConfirmCode").focus();
+  };
+  $("oMfaCopy").onclick = async () => {
+    const s = $("oMfaSecret").textContent;
+    if (s && navigator.clipboard) { await navigator.clipboard.writeText(s).catch(() => {}); $("oMfaMsg").textContent = "Secret key copied to clipboard."; }
+  };
+  $("oMfaCancelBtn").onclick = () => { $("oMfaSetup").hidden = true; mfaEnrollFactorId = ""; $("oMfaMsg").textContent = ""; };
+  $("oMfaConfirmBtn").onclick = async () => {
+    const code = $("oMfaConfirmCode").value.replace(/\s+/g, "");
+    if (!/^\d{6}$/.test(code)) { $("oMfaMsg").textContent = "Enter the 6-digit code from your authenticator app."; return; }
+    $("oMfaConfirmBtn").disabled = true;
+    const r = await post("/api/account/mfa/verify", { code, factor_id: mfaEnrollFactorId });
+    const data = await r.json().catch(() => ({}));
+    $("oMfaConfirmBtn").disabled = false;
+    if (!r.ok) { $("oMfaMsg").textContent = data.error || "Invalid code. Try again."; return; }
+    $("oMfaSetup").hidden = true; mfaEnrollFactorId = "";
+    $("oMfaMsg").textContent = "Two-Factor Authentication is now active.";
+    showAccount(data);
+    loadAccountSecurity();
+  };
+  $("oMfaDisable").onclick = () => { $("oMfaDisableCode").value = ""; $("oMfaDisableBox").hidden = false; $("oMfaDisableCode").focus(); };
+  $("oMfaDisableCancel").onclick = () => { $("oMfaDisableBox").hidden = true; $("oMfaMsg").textContent = ""; };
+  $("oMfaDisableGo").onclick = async () => {
+    const code = $("oMfaDisableCode").value.replace(/\s+/g, "");
+    if (!/^\d{6}$/.test(code)) { $("oMfaMsg").textContent = "Enter your current 6-digit code to disable 2FA."; return; }
+    $("oMfaDisableGo").disabled = true;
+    const r = await post("/api/account/mfa/disable", { code });
+    const data = await r.json().catch(() => ({}));
+    $("oMfaDisableGo").disabled = false;
+    if (!r.ok) { $("oMfaMsg").textContent = data.error || "Couldn't disable 2FA."; return; }
+    $("oMfaDisableBox").hidden = true;
+    $("oMfaMsg").textContent = "Two-Factor Authentication has been disabled.";
+    showAccount(data);
+    loadAccountSecurity();
+  };
+  $("oPkAdd").onclick = async () => {
+    $("oPkMsg").textContent = "Opening Windows Hello Passkey prompt in your browser...";
+    $("oPkAdd").disabled = true;
+    const r = await post("/api/account/passkey/register");
+    const data = await r.json().catch(() => ({}));
+    $("oPkAdd").disabled = false;
+    if (!r.ok) { $("oPkMsg").textContent = data.error || "Couldn't start Passkey registration."; return; }
+    $("oPkMsg").textContent = "Complete the Windows Hello prompt in your browser, then your passkey will appear here.";
+    setTimeout(loadAccountSecurity, 4000);
+    setTimeout(loadAccountSecurity, 10000);
   };
   $("oSignOut").onclick = async () => { showAccount(await post("/api/account/signout").then(r => r.json())); $("opt").close(); };
   $("oDelete").onclick = async () => {

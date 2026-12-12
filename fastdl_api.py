@@ -67,10 +67,13 @@ class API(BaseHTTPRequestHandler):
             problem = F.ACCOUNT.finish(code) if code else "Sign-in was cancelled."
             if not problem:
                 F.show_window()
-                if getattr(F, "SYNC", None) is not None:
+                if not F.ACCOUNT.state().get("mfa_required") and getattr(F, "SYNC", None) is not None:
                     threading.Thread(target=F.SYNC.sync_now, daemon=True).start()
+            ok_msg = ("Enter your 2FA code in FastDL to finish signing in. You can close this tab."
+                      if not problem and F.ACCOUNT.state().get("mfa_required")
+                      else "You're signed in to FastDL. You can close this tab.")
             page = ('<!DOCTYPE html><meta charset="utf-8"><title>FastDL</title><body style="font:16px system-ui;margin:3em">'
-                    '<h1 style="font-size:22px">FastDL</h1><p>' + html.escape(problem or "You're signed in to FastDL. You can close this tab.") + "</p>")
+                    '<h1 style="font-size:22px">FastDL</h1><p>' + html.escape(problem or ok_msg) + "</p>")
             return self.send(400 if problem else 200, page.encode(), "text/html; charset=utf-8")
         if urllib.parse.urlparse(self.path).path == "/":  # also "/?progress=<id>": a download's own window
             if F._UI_BYTES is None:
@@ -122,13 +125,51 @@ class API(BaseHTTPRequestHandler):
             return self.send(200, F.REMOTE.overview(refresh=not cached) if getattr(F, "REMOTE", None) else {"enabled": False, "devices": [], "commands": []})
         self.send(404, {"error": "not found"})
 
-    def account(self, p):
-        """The window's sign-in screen and Options: state, start a Google sign-in, sign out."""
+    def account(self, p, body=None):
+        """The window's sign-in screen and Options: state, Google/Passkey sign-in, 2FA (TOTP), sign out."""
+        body = body if isinstance(body, dict) else {}
         if p == ["api", "account"]:
             return self.send(200, F.ACCOUNT.state())
+        if p == ["api", "account", "security"]:
+            return self.send(200, F.ACCOUNT.security_status())
         if p == ["api", "account", "signin"] and F.ACCOUNT.required:
             F.webbrowser.open(F.ACCOUNT.sign_in_url())  # Google refuses sign-in inside app windows: the user's browser
             return self.send(200, F.ACCOUNT.state())
+        if p == ["api", "account", "mfa", "enroll"]:
+            try:
+                return self.send(200, F.ACCOUNT.mfa_enroll())
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+        if p == ["api", "account", "mfa", "verify"]:
+            try:
+                st = F.ACCOUNT.mfa_verify(body.get("code"), body.get("factor_id"))
+                if st.get("allowed") and getattr(F, "SYNC", None) is not None:
+                    threading.Thread(target=F.SYNC.sync_now, daemon=True).start()
+                return self.send(200, st)
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+        if p == ["api", "account", "mfa", "disable"]:
+            try:
+                return self.send(200, F.ACCOUNT.mfa_disable(body.get("code")))
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+        if p == ["api", "account", "passkey", "signin"] and F.ACCOUNT.required:
+            try:
+                F.webbrowser.open(F.ACCOUNT.passkey_start("signin"))
+                return self.send(200, F.ACCOUNT.state())
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+        if p == ["api", "account", "passkey", "register"] and F.ACCOUNT.required:
+            try:
+                F.webbrowser.open(F.ACCOUNT.passkey_start("register"))
+                return self.send(200, F.ACCOUNT.state())
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+        if p == ["api", "account", "passkey", "delete"] and F.ACCOUNT.required:
+            try:
+                return self.send(200, F.ACCOUNT.passkey_delete(body.get("id")))
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
         if p == ["api", "account", "signout"]:
             F.ACCOUNT.sign_out()
             return self.send(200, F.ACCOUNT.state())
@@ -138,6 +179,35 @@ class API(BaseHTTPRequestHandler):
         return self.send(404, {"error": "not found"})
 
     def do_POST(self):
+        if urllib.parse.urlparse(self.path).path == "/auth/passkey-callback":
+            if not self.trusted(public=True):
+                return self.send(403, {"error": "forbidden"})
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+                if not 0 <= size <= 256 * 1024:
+                    return self.send(413, {"error": "request too large"})
+                raw = self.rfile.read(size).decode("utf-8", errors="replace")
+                form = urllib.parse.parse_qs(raw)
+            except Exception:
+                return self.send(400, {"error": "bad form"})
+            mode = (form.get("mode") or [""])[0]
+            problem = F.ACCOUNT.passkey_finish(
+                (form.get("state") or [""])[0],
+                mode,
+                (form.get("payload") or [""])[0],
+                (form.get("error") or [""])[0],
+            )
+            if not problem:
+                F.show_window()
+                if mode == "signin" and not F.ACCOUNT.state().get("mfa_required") and getattr(F, "SYNC", None) is not None:
+                    threading.Thread(target=F.SYNC.sync_now, daemon=True).start()
+            ok_msg = ("Passkey added to your FastDL account! You can close this tab." if mode == "register"
+                      else ("Enter your 2FA code in FastDL to finish signing in. You can close this tab."
+                            if F.ACCOUNT.state().get("mfa_required")
+                            else "Signed in to FastDL with your Passkey. You can close this tab."))
+            page = ('<!DOCTYPE html><meta charset="utf-8"><title>FastDL</title><body style="font:16px system-ui;margin:3em">'
+                    '<h1 style="font-size:22px">FastDL</h1><p>' + html.escape(problem or ok_msg) + "</p>")
+            return self.send(400 if problem else 200, page.encode(), "text/html; charset=utf-8")
         if not self.trusted():
             return self.send(403, {"error": "forbidden"})
         try:
@@ -149,7 +219,7 @@ class API(BaseHTTPRequestHandler):
             return self.send(400, {"error": "bad json"})
         p = self.path.strip("/").split("/")
         if p[:2] == ["api", "account"]:
-            return self.account(p)
+            return self.account(p, body)
         # signed out (or deactivated): new downloads wait; the window shows its sign-in screen instead. A check-in at
         # most once a minute first, so an admin's Deactivate or Sign out counts now, not at tomorrow's check.
         gated = p not in (["api", "show"], ["api", "links"]) and p[:2] != ["api", "update"]

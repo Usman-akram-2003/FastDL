@@ -316,5 +316,117 @@ class AccountApiTests(unittest.TestCase):
         self.assertIn(b"cancelled", data)
 
 
+class TwoFactorAndPasskeyTests(unittest.TestCase):
+    def _make_jwt(self, aal="aal1"):
+        import base64
+        h = base64.urlsafe_b64encode(b'{"alg":"HS256","typ":"JWT"}').rstrip(b"=").decode()
+        p = base64.urlsafe_b64encode(json.dumps({"sub": "u1", "aal": aal}).encode()).rstrip(b"=").decode()
+        return f"{h}.{p}.sig"
+
+    def test_totp_enroll_login_challenge_and_disable(self):
+        with tempfile.TemporaryDirectory() as home:
+            acc = fastdl_account.Account(home, 9614, "1.16")
+            acc.s["refresh"] = "ref-1"
+            acc._keep("ref-1")
+            acc._keep_secret("access", self._make_jwt("aal1"))
+            acc.s["access_exp"] = time.time() + 3600
+            acc.s["status"] = "active"
+            acc.s["last_ok"] = time.time()
+
+            fid = "123e4567-e89b-12d3-a456-426614174000"
+            cid = "223e4567-e89b-12d3-a456-426614174000"
+            enrolled = False
+            deleted = []
+
+            def fake_call(path, body=None, token=None, method="POST"):
+                nonlocal enrolled
+                if path == "/auth/v1/user" and method == "GET":
+                    return {"id": "u1", "factors": ([{"id": fid, "factor_type": "totp", "status": "verified"}] if enrolled else [])}
+                if path == "/auth/v1/factors" and method == "POST":
+                    return {"id": fid, "totp": {"qr_code": "<svg/>", "secret": "JBSWY3DPEHPK3PXP", "uri": "otpauth://totp/FastDL"}}
+                if path == f"/auth/v1/factors/{fid}/challenge":
+                    return {"id": cid}
+                if path == f"/auth/v1/factors/{fid}/verify":
+                    self.assertEqual(body["code"], "123456")
+                    enrolled = True
+                    return {"access_token": self._make_jwt("aal2"), "refresh_token": "ref-aal2", "expires_in": 3600, "user": {"email": "u@example.com"}}
+                if path == f"/auth/v1/factors/{fid}" and method == "DELETE":
+                    deleted.append(fid)
+                    enrolled = False
+                    return {}
+                if path == "/rest/v1/rpc/check_in":
+                    return "active"
+                if path == "/rest/v1/rpc/get_my_plan":
+                    return {"plan": "free", "plan_until": None}
+                raise AssertionError(f"unexpected call: {method} {path}")
+
+            with patch.object(fastdl_account, "SUPABASE_URL", "https://sb.test"), \
+                 patch.object(fastdl_account, "SUPABASE_ANON_KEY", "anon"), \
+                 patch.object(acc, "_call", side_effect=fake_call):
+                # 1. Enroll TOTP
+                setup = acc.mfa_enroll()
+                self.assertEqual(setup["id"], fid)
+                self.assertEqual(setup["secret"], "JBSWY3DPEHPK3PXP")
+                st = acc.mfa_verify("123 456", fid)
+                self.assertTrue(st["mfa_enabled"])
+                self.assertFalse(st["mfa_required"])
+                self.assertTrue(acc.allowed())
+
+                # 2. Fresh login at aal1 while TOTP is verified -> must pause at mfa_required
+                res = acc._complete_login(self._make_jwt("aal1"))
+                self.assertEqual(res, "mfa_required")
+                self.assertFalse(acc.allowed())
+                self.assertTrue(acc.state()["mfa_required"])
+
+                # 3. Verify 6-digit code -> upgrades to aal2 and unlocks
+                st2 = acc.mfa_verify("123456")
+                self.assertTrue(st2["allowed"])
+                self.assertFalse(st2["mfa_required"])
+
+                # 4. Disable 2FA
+                st3 = acc.mfa_disable("123456")
+                self.assertFalse(st3["mfa_enabled"])
+                self.assertEqual(deleted, [fid])
+
+    def test_passkey_signin_and_state_validation(self):
+        with tempfile.TemporaryDirectory() as home:
+            acc = fastdl_account.Account(home, 9614, "1.16")
+
+            def fake_call(path, body=None, token=None, method="POST"):
+                if path == "/auth/v1/passkeys/authentication/options":
+                    return {"challenge_id": "ch-1", "options": {"challenge": "YWJj", "rpId": "fastdl.usmanakrammu.workers.dev"}}
+                if path == "/auth/v1/passkeys/authentication/verify":
+                    return {"access_token": self._make_jwt("aal2"), "refresh_token": "ref-pk", "expires_in": 3600, "user": {"email": "pk@example.com"}}
+                if path == "/auth/v1/user":
+                    return {"id": "u1", "factors": []}
+                if path == "/rest/v1/rpc/check_in":
+                    return "active"
+                if path == "/rest/v1/rpc/get_my_plan":
+                    return {"plan": "pro", "plan_until": None}
+                raise AssertionError(f"unexpected call: {method} {path}")
+
+            with patch.object(fastdl_account, "SUPABASE_URL", "https://sb.test"), \
+                 patch.object(fastdl_account, "SUPABASE_ANON_KEY", "anon"), \
+                 patch.object(fastdl_account, "RELAY_URL", "https://fastdl.usmanakrammu.workers.dev"), \
+                 patch.object(acc, "_call", side_effect=fake_call):
+                url = acc.passkey_start("signin")
+                self.assertTrue(url.startswith("https://fastdl.usmanakrammu.workers.dev/auth/passkey#"))
+                frag = urllib.parse.parse_qs(urllib.parse.urlparse(url).fragment)
+                state = frag["state"][0]
+
+                # Wrong state is rejected
+                err = acc.passkey_finish("wrong-state", "signin", '{"id":"c1"}')
+                self.assertIn("Invalid", err)
+
+                # Restart and complete with valid state
+                url2 = acc.passkey_start("signin")
+                state2 = urllib.parse.parse_qs(urllib.parse.urlparse(url2).fragment)["state"][0]
+                err2 = acc.passkey_finish(state2, "signin", '{"id":"c1","type":"public-key","response":{}}')
+                self.assertIsNone(err2)
+                self.assertTrue(acc.allowed())
+                self.assertEqual(acc.state()["email"], "pk@example.com")
+                self.assertEqual(acc.state()["plan"], "pro")
+
+
 if __name__ == "__main__":
     unittest.main()

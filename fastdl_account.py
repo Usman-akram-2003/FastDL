@@ -10,9 +10,11 @@ No answer (offline, Supabase down): FastDL keeps working until 7 days after the 
 import base64
 import datetime
 import hashlib
+import hmac
 import json
 import os
 import platform
+import re
 import secrets
 import threading
 import time
@@ -52,6 +54,39 @@ def protect(data, unprotect=False):
         ctypes.windll.kernel32.LocalFree(ctypes.cast(out.pbData, ctypes.c_void_p))
 
 
+def _jwt_aal(token):
+    """Extract Supabase Authenticator Assurance Level ('aal1' or 'aal2') from a JWT without verifying signature."""
+    try:
+        parts = str(token or "").split(".")
+        if len(parts) < 2:
+            return None
+        seg = parts[1] + "=" * ((4 - len(parts[1]) % 4) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(seg).decode("utf-8"))
+        aal = payload.get("aal")
+        return aal if aal in ("aal1", "aal2") else None
+    except Exception:
+        return None
+
+
+def _b64u(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _friendly_auth_error(exc, fallback="Authentication request failed."):
+    if isinstance(exc, urllib.error.HTTPError):
+        why = getattr(exc, "supabase", None)
+        if isinstance(why, dict):
+            code = str(why.get("error_code") or why.get("error") or "")
+            msg = str(why.get("msg") or why.get("message") or why.get("error_description") or "")
+            if code == "passkey_disabled":
+                return "Passkeys aren't enabled on the server yet (enable in Supabase → Authentication → Passkeys)."
+            if code in ("mfa_verification_failed", "invalid_totp"):
+                return "Invalid 6-digit code. Check your authenticator app and try again."
+            if msg:
+                return msg[:220]
+    return str(exc)[:220] or fallback
+
+
 class SignedOut(Exception):
     """Supabase refused the saved sign-in: it was ended (admin, deactivation) or expired."""
 
@@ -67,6 +102,7 @@ class Account:
         self.lock = threading.RLock()
         self.verifier, self.pending_at = None, 0.0
         self.google_nonce, self.google_direct = None, False
+        self._pk_pending = None  # {mode, state, challenge_id, at}
         self.checked_at = 0.0  # last check-in attempt
         self.s = self._load()
 
@@ -129,7 +165,8 @@ class Account:
         if not self.required:
             return True
         with self.lock:
-            return (bool(self.s.get("refresh")) and self.s.get("status") == "active"
+            return (bool(self.s.get("refresh")) and not self.s.get("mfa_pending")
+                    and self.s.get("status") == "active"
                     and time.time() - self.s.get("last_ok", 0) < GRACE)
 
     def _effective_plan(self):
@@ -153,20 +190,30 @@ class Account:
         with self.lock:
             s = self.s
             plan, plan_until = self._effective_plan()
+            pk_wait = bool(self._pk_pending and time.time() - self._pk_pending.get("at", 0) < PENDING)
             return {"required": self.required, "allowed": self.allowed(), "email": s.get("email"), "name": s.get("name"),
                     "plan": plan, "plan_until": plan_until,
-                    "status": s.get("status") if s.get("refresh") or s.get("status") == "disabled" else None,
-                    "waiting": bool(self.verifier and time.time() - self.pending_at < PENDING), "message": s.get("message")}
+                    "mfa_required": bool(s.get("mfa_pending")),
+                    "mfa_enabled": bool(s.get("mfa_enabled")),
+                    "status": s.get("status") if s.get("refresh") or s.get("status") in ("disabled", "mfa_required") else None,
+                    "waiting": bool(self.verifier and time.time() - self.pending_at < PENDING) or pk_wait,
+                    "message": s.get("message")}
 
     # ---- Supabase ----
-    def _call(self, path, body, token=None):
-        """POST to Supabase (through the relay). A refusal counts as Supabase's own only when it says why in its JSON;
+    def _call(self, path, body=None, token=None, method="POST"):
+        """Call Supabase (through the relay). A refusal counts as Supabase's own only when it says why in its JSON;
         anything else in between (Cloudflare's bot filter, a hotel Wi-Fi page) is like being offline (OSError)."""
-        req = urllib.request.Request((RELAY_URL or SUPABASE_URL).rstrip("/") + path, json.dumps(body).encode(), method="POST", headers={
-            "Content-Type": "application/json", "apikey": SUPABASE_ANON_KEY,
+        headers = {
+            "apikey": SUPABASE_ANON_KEY,
             "Authorization": "Bearer " + (token or SUPABASE_ANON_KEY),
             # Cloudflare (in front of the relay) blocks Python's default "Python-urllib" name: error 1010, 403
-            "User-Agent": f"FastDL/{self.version} (Windows)"})
+            "User-Agent": f"FastDL/{self.version} (Windows)",
+        }
+        raw_body = None
+        if method in ("POST", "PUT") and body is not None:
+            headers["Content-Type"] = "application/json"
+            raw_body = json.dumps(body).encode()
+        req = urllib.request.Request((RELAY_URL or SUPABASE_URL).rstrip("/") + path, raw_body, method=method, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=20) as r:
                 data = r.read()
@@ -182,6 +229,17 @@ class Account:
             raise
         return json.loads(data) if data else None
 
+    def _store_session(self, got):
+        self._keep(got["refresh_token"])  # Supabase hands out a new refresh token each time: always keep the latest
+        self._keep_secret("access", got["access_token"])
+        self.s["access_exp"] = time.time() + max(0, int(got.get("expires_in") or 3600))
+        user = got.get("user") or {}
+        meta = user.get("user_metadata") or {}
+        self.s["email"] = user.get("email") or self.s.get("email")
+        self.s["name"] = meta.get("full_name") or meta.get("name") or self.s.get("name")
+        self._save()
+        return got["access_token"]
+
     def _tokens(self, grant, body):
         try:
             got = self._call(f"/auth/v1/token?grant_type={grant}", body)
@@ -192,15 +250,40 @@ class Account:
             if e.code in (400, 401, 403, 404):
                 raise SignedOut() from e
             raise
-        self._keep(got["refresh_token"])  # Supabase hands out a new refresh token each time: always keep the latest
-        self._keep_secret("access", got["access_token"])
-        self.s["access_exp"] = time.time() + max(0, int(got.get("expires_in") or 3600))
-        user = got.get("user") or {}
-        meta = user.get("user_metadata") or {}
-        self.s["email"] = user.get("email") or self.s.get("email")
-        self.s["name"] = meta.get("full_name") or meta.get("name") or self.s.get("name")
-        self._save()
-        return got["access_token"]
+        return self._store_session(got)
+
+    def _fetch_verified_totp(self, access):
+        """Return the first verified TOTP factor dict for the current user, or None (tolerates older relays/mocks)."""
+        try:
+            user = self._call("/auth/v1/user", None, token=access, method="GET")
+        except (urllib.error.HTTPError, OSError, ValueError):
+            return None
+        if not isinstance(user, dict):
+            return None
+        for f in user.get("factors") or ():
+            if isinstance(f, dict) and f.get("factor_type") == "totp" and f.get("status") == "verified" and f.get("id"):
+                return f
+        return None
+
+    def _complete_login(self, access):
+        """After receiving fresh tokens: enforce 2FA if verified TOTP is enrolled at aal1, else run check_in."""
+        factor = self._fetch_verified_totp(access)
+        if factor:
+            self.s["mfa_enabled"] = True
+            self.s["mfa_factor_id"] = factor["id"]
+            if _jwt_aal(access) != "aal2":
+                self.s["mfa_pending"] = True
+                self.s["status"] = "mfa_required"
+                self.s["message"] = None
+                self._save()
+                return "mfa_required"
+        else:
+            self.s["mfa_enabled"] = False
+            self.s.pop("mfa_factor_id", None)
+        self.s["mfa_pending"] = False
+        self.s["message"] = None
+        self._check_in(access)
+        return "ok"
 
     def _google_broker_client_id(self):
         """Ask the relay whether clean Google Sign-In ('Sign in to FastDL') is configured on Cloudflare Workers.
@@ -264,15 +347,7 @@ class Account:
                         "redirect_uri": f"http://127.0.0.1:{self.port}/auth/callback",
                         "nonce": nonce,
                     })
-                    self._keep(got["refresh_token"])
-                    self._keep_secret("access", got["access_token"])
-                    self.s["access_exp"] = time.time() + max(0, int(got.get("expires_in") or 3600))
-                    user = got.get("user") or {}
-                    meta = user.get("user_metadata") or {}
-                    self.s["email"] = user.get("email") or self.s.get("email")
-                    self.s["name"] = meta.get("full_name") or meta.get("name") or self.s.get("name")
-                    self._save()
-                    access = got["access_token"]
+                    access = self._store_session(got)
                 else:
                     access = self._tokens("pkce", {"auth_code": code, "code_verifier": verifier})
             except (SignedOut, urllib.error.HTTPError):
@@ -281,7 +356,7 @@ class Account:
                 return "Couldn't reach FastDL's sign-in server. Check your connection and try again."
             self.s["message"] = None
             try:
-                self._check_in(access)
+                self._complete_login(access)
             except SignedOut:
                 self._forget("The sign-in was refused. Try again.")
                 return "The sign-in was refused. Try again from FastDL."
@@ -289,6 +364,234 @@ class Account:
                 self._forget(None)
                 return "Signed in, but FastDL's server didn't answer. Try again in a moment."
             return None
+
+    # ---- 2FA (TOTP) & Passkeys (WebAuthn) ----
+    def _authed_call(self, path, body=None, method="POST"):
+        """Authenticated Supabase call with single forced refresh retry on 401/403."""
+        access, refreshed = self._access_token()
+        if not access:
+            raise ValueError("Sign in to FastDL first.")
+        try:
+            return self._call(path, body, token=access, method=method)
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403) and not refreshed:
+                fresh, _ = self._access_token(force_refresh=True)
+                if not fresh:
+                    raise SignedOut() from e
+                return self._call(path, body, token=fresh, method=method)
+            raise
+
+    def security_status(self):
+        """Return live 2FA status and registered Passkeys for Settings -> Account & Security."""
+        with self.lock:
+            if not self.required or not self.s.get("refresh"):
+                return {"mfa_enabled": False, "mfa_factor_id": None, "passkeys_enabled": False, "passkeys": []}
+            mfa_enabled, factor_id = bool(self.s.get("mfa_enabled")), self.s.get("mfa_factor_id")
+            try:
+                user = self._authed_call("/auth/v1/user", None, method="GET")
+                if isinstance(user, dict):
+                    verified = next((f for f in (user.get("factors") or ())
+                                     if isinstance(f, dict) and f.get("factor_type") == "totp" and f.get("status") == "verified"), None)
+                    mfa_enabled = bool(verified)
+                    factor_id = verified["id"] if verified else None
+                    self.s["mfa_enabled"] = mfa_enabled
+                    if factor_id:
+                        self.s["mfa_factor_id"] = factor_id
+                    else:
+                        self.s.pop("mfa_factor_id", None)
+                    self._save()
+            except Exception:
+                pass
+            passkeys_enabled, passkeys = True, []
+            try:
+                res = self._authed_call("/auth/v1/passkeys", None, method="GET")
+                items = res if isinstance(res, list) else (res.get("passkeys") or res.get("credentials") or [] if isinstance(res, dict) else [])
+                for item in items:
+                    if isinstance(item, dict) and item.get("id"):
+                        passkeys.append({
+                            "id": str(item["id"]),
+                            "name": str(item.get("friendly_name") or item.get("name") or "Passkey")[:80],
+                            "created_at": item.get("created_at") or "",
+                            "last_used_at": item.get("last_used_at") or "",
+                        })
+            except urllib.error.HTTPError as e:
+                why = getattr(e, "supabase", {}) or {}
+                if e.code == 404 or why.get("error_code") == "passkey_disabled":
+                    passkeys_enabled = False
+            except Exception:
+                passkeys_enabled = False
+            return {"mfa_enabled": mfa_enabled, "mfa_factor_id": factor_id, "passkeys_enabled": passkeys_enabled, "passkeys": passkeys}
+
+    def mfa_enroll(self):
+        """Start TOTP enrollment; cleans up stale unverified TOTP factors first so setup always succeeds."""
+        with self.lock:
+            if not self.allowed():
+                raise ValueError("Sign in to FastDL first.")
+            try:
+                user = self._authed_call("/auth/v1/user", None, method="GET")
+                if isinstance(user, dict):
+                    for f in user.get("factors") or ():
+                        if isinstance(f, dict) and f.get("factor_type") == "totp" and f.get("status") != "verified" and f.get("id"):
+                            try:
+                                self._authed_call(f"/auth/v1/factors/{f['id']}", None, method="DELETE")
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+            try:
+                res = self._authed_call("/auth/v1/factors", {"factor_type": "totp", "friendly_name": "FastDL Authenticator"}, method="POST")
+            except (urllib.error.HTTPError, OSError) as e:
+                raise ValueError(_friendly_auth_error(e, "Couldn't start 2FA setup.")) from e
+            totp = (res or {}).get("totp") or {}
+            if not res or not res.get("id") or not totp.get("secret"):
+                raise ValueError("Server didn't return a 2FA setup secret.")
+            return {
+                "id": str(res["id"]),
+                "qr_code": str(totp.get("qr_code") or ""),
+                "secret": str(totp.get("secret") or ""),
+                "uri": str(totp.get("uri") or ""),
+            }
+
+    def mfa_verify(self, code, factor_id=None):
+        """Verify a 6-digit TOTP code for either login challenge or new 2FA enrollment, upgrading session to aal2."""
+        clean = re.sub(r"\s+", "", str(code or ""))
+        if not re.fullmatch(r"\d{6}", clean):
+            raise ValueError("Enter the 6-digit code from your authenticator app.")
+        with self.lock:
+            fid = str(factor_id or self.s.get("mfa_factor_id") or "").strip()
+            if not fid:
+                raise ValueError("No 2FA factor found to verify.")
+            try:
+                ch = self._authed_call(f"/auth/v1/factors/{fid}/challenge", {}, method="POST")
+                cid = (ch or {}).get("id")
+                if not cid:
+                    raise ValueError("Couldn't start 2FA verification.")
+                got = self._authed_call(f"/auth/v1/factors/{fid}/verify", {"challenge_id": cid, "code": clean}, method="POST")
+            except (urllib.error.HTTPError, OSError) as e:
+                raise ValueError(_friendly_auth_error(e, "Invalid 6-digit code. Try again.")) from e
+            if isinstance(got, dict) and got.get("access_token") and got.get("refresh_token"):
+                access = self._store_session(got)
+            else:
+                access, _ = self._access_token()
+            was_pending = bool(self.s.get("mfa_pending"))
+            self.s["mfa_pending"] = False
+            self.s["mfa_enabled"] = True
+            self.s["mfa_factor_id"] = fid
+            self.s["message"] = None
+            if was_pending or self.s.get("status") != "active":
+                self._check_in(access)
+            else:
+                self._save()
+            return self.state()
+
+    def mfa_disable(self, code):
+        """Confirm a fresh 6-digit code (elevating to aal2) and remove the enrolled TOTP factor."""
+        with self.lock:
+            fid = str(self.s.get("mfa_factor_id") or "").strip()
+            if not fid:
+                sec = self.security_status()
+                fid = str(sec.get("mfa_factor_id") or "").strip()
+            if not fid:
+                raise ValueError("2FA is not currently enabled.")
+            self.mfa_verify(code, fid)
+            try:
+                self._authed_call(f"/auth/v1/factors/{fid}", None, method="DELETE")
+            except (urllib.error.HTTPError, OSError) as e:
+                raise ValueError(_friendly_auth_error(e, "Couldn't disable 2FA.")) from e
+            self.s["mfa_enabled"] = False
+            self.s["mfa_pending"] = False
+            self.s.pop("mfa_factor_id", None)
+            self._save()
+            return self.state()
+
+    def passkey_start(self, mode="signin"):
+        """Fetch public WebAuthn challenge options from Supabase and return the HTTPS Windows Hello bridge URL."""
+        if mode not in ("signin", "register"):
+            raise ValueError("Invalid passkey mode.")
+        if not RELAY_URL:
+            raise ValueError("Passkey bridge requires the FastDL relay URL.")
+        with self.lock:
+            try:
+                if mode == "register":
+                    if not self.allowed():
+                        raise ValueError("Sign in to FastDL first.")
+                    opts = self._authed_call("/auth/v1/passkeys/registration/options", {}, method="POST")
+                else:
+                    opts = self._call("/auth/v1/passkeys/authentication/options", {}, method="POST")
+            except (urllib.error.HTTPError, OSError) as e:
+                raise ValueError(_friendly_auth_error(e, "Couldn't start Passkey prompt.")) from e
+            if not isinstance(opts, dict):
+                raise ValueError("Server didn't return Passkey challenge options.")
+            state = secrets.token_urlsafe(24)
+            challenge_id = opts.get("challenge_id") or opts.get("id")
+            self._pk_pending = {"mode": mode, "state": state, "challenge_id": challenge_id, "at": time.time()}
+            encoded_opts = _b64u(json.dumps(opts, separators=(",", ":")).encode("utf-8"))
+            frag = urllib.parse.urlencode({"mode": mode, "port": str(self.port), "state": state, "opts": encoded_opts})
+            return f"{RELAY_URL.rstrip('/')}/auth/passkey#{frag}"
+
+    def _verify_passkey_payload(self, path, cid, cred, authed=False, extra=None):
+        """Submit WebAuthn credential to Supabase verify endpoint (supports both wrapped and flat GoTrue schemas)."""
+        body = {"credential": cred}
+        if cid:
+            body["challenge_id"] = cid
+        if extra:
+            body.update(extra)
+        call = (lambda b: self._authed_call(path, b, method="POST")) if authed else (lambda b: self._call(path, b, method="POST"))
+        try:
+            return call(body)
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 422) and isinstance(cred, dict):
+                flat = {**cred}
+                if cid:
+                    flat["challenge_id"] = cid
+                if extra:
+                    flat.update(extra)
+                return call(flat)
+            raise
+
+    def passkey_finish(self, state, mode, payload_json, error_msg=""):
+        """Complete Windows Hello Passkey registration or sign-in callback from /auth/passkey-callback."""
+        with self.lock:
+            pending = self._pk_pending
+            self._pk_pending = None
+            if not pending or time.time() - pending["at"] > PENDING:
+                return "This Passkey request expired. Start again from FastDL."
+            if not hmac.compare_digest(str(state or ""), pending["state"]) or mode != pending["mode"]:
+                return "Invalid Passkey state. Start again from FastDL."
+            if error_msg:
+                return str(error_msg)[:200]
+            try:
+                cred = json.loads(payload_json)
+            except (TypeError, ValueError):
+                return "Malformed Passkey response."
+            cid = pending.get("challenge_id")
+            try:
+                if mode == "register":
+                    self._verify_passkey_payload(
+                        "/auth/v1/passkeys/registration/verify", cid, cred, authed=True,
+                        extra={"friendly_name": self.device_name()},
+                    )
+                    return None
+                got = self._verify_passkey_payload("/auth/v1/passkeys/authentication/verify", cid, cred, authed=False)
+                if not isinstance(got, dict) or not got.get("access_token") or not got.get("refresh_token"):
+                    return "Passkey sign-in didn't return a session. Try again."
+                access = self._store_session(got)
+                self._complete_login(access)
+                return None
+            except (urllib.error.HTTPError, OSError, SignedOut) as e:
+                return _friendly_auth_error(e, "Passkey verification failed. Try again.")
+
+    def passkey_delete(self, passkey_id):
+        """Remove a registered Passkey from the user's account."""
+        pid = str(passkey_id or "").strip()
+        if not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", pid):
+            raise ValueError("Invalid passkey ID.")
+        with self.lock:
+            try:
+                self._authed_call(f"/auth/v1/passkeys/{pid}", None, method="DELETE")
+            except (urllib.error.HTTPError, OSError) as e:
+                raise ValueError(_friendly_auth_error(e, "Couldn't remove passkey.")) from e
+            return self.security_status()
 
     def device_name(self):
         return (os.environ.get("COMPUTERNAME") or platform.node() or "Windows PC")[:80]
@@ -420,8 +723,10 @@ class Account:
             return None
 
     def _forget(self, message):
-        for k in ("refresh", "access", "access_exp", "email", "name", "last_ok", "plan", "plan_until"):
+        for k in ("refresh", "access", "access_exp", "email", "name", "last_ok", "plan", "plan_until",
+                  "mfa_pending", "mfa_enabled", "mfa_factor_id"):
             self.s.pop(k, None)
+        self._pk_pending = None
         if self.s.get("status") != "disabled":
             self.s.pop("status", None)
         self.s["message"] = message
