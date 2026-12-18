@@ -173,7 +173,7 @@ def app_url(query=""):
     return f"http://127.0.0.1:{PORT}/{query}#t={TOKEN}"
 
 
-APP_VERSION = "1.16"  # bump for every release: build.py stamps it into the installer and latest.json
+APP_VERSION = "1.17"  # bump for every release: build.py stamps it into the installer and latest.json
 # where latest.json is published (Options can override): always the newest GitHub release
 UPDATE_URL = "https://github.com/Usman-akram-2003/FastDL/releases/latest/download/latest.json"
 CONNS = 8             # max connections per file (IDM's default; some servers ban more)
