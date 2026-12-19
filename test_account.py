@@ -153,6 +153,12 @@ class AccountTests(unittest.TestCase):
         self.assertFalse(self.a.allowed())
         self.assertIn("expired", self.a.finish("good-code"), "one attempt per sign-in")
 
+    def test_a_wrong_passkey_state_does_not_cancel_the_real_request(self):
+        import time
+        self.a._pk_pending = {"mode": "signin", "state": "s" * 32, "challenge_id": "c", "at": time.time()}
+        self.assertIn("Invalid", self.a.passkey_finish("forged", "signin", "{}"))
+        self.assertIsNotNone(self.a._pk_pending, "a page posting junk must not cancel the sign-in")
+
     def test_daily_check_reuses_access_and_rotates_on_expiry(self):
         self.sign_in()
         first = next(iter(FakeSupabase.refresh))

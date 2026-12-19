@@ -553,11 +553,13 @@ class Account:
         """Complete Windows Hello Passkey registration or sign-in callback from /auth/passkey-callback."""
         with self.lock:
             pending = self._pk_pending
-            self._pk_pending = None
             if not pending or time.time() - pending["at"] > PENDING:
+                self._pk_pending = None
                 return "This Passkey request expired. Start again from FastDL."
+            # any web page can post here: a wrong state must not cancel the real request
             if not hmac.compare_digest(str(state or ""), pending["state"]) or mode != pending["mode"]:
                 return "Invalid Passkey state. Start again from FastDL."
+            self._pk_pending = None
             if error_msg:
                 return str(error_msg)[:200]
             try:

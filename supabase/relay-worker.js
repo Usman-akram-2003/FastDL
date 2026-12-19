@@ -18,9 +18,9 @@ const ANDROID_ASSET_LINKS = [
     target: {
       namespace: "android_app",
       package_name: "dev.fastdl.android",
-      sha256_cert_fingerprints: [
+      sha256_cert_fingerprints: [ // debug key, then the release key (signs the GitHub release APKs)
         "3E:3F:19:19:9C:59:8C:FA:5D:38:A7:3E:A5:D2:DE:7C:A5:85:BB:AA:D7:54:CF:AB:A8:19:08:61:C7:36:52:71",
-        "88:FC:BF:C4:17:A0:82:C6:9D:39:63:F0:A7:2F:80:B9:A1:FF:7E:7B:95:3A:68:68:7B:06:34:B5:CC:B9:FF:DB",
+        "22:B7:54:7E:AD:0B:FD:79:CE:50:4B:27:0D:A2:5A:C8:2D:0B:F2:9A:1E:F6:85:EC:8D:58:93:4A:4D:82:12:00",
       ],
     },
   },

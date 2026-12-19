@@ -6,3 +6,5 @@ test-downloads/
 sandbox-results/
 .agents/
 skills-lock.json
+client_secret_*.json
+android/

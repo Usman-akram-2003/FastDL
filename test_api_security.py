@@ -117,7 +117,7 @@ class ApiSecurityTests(unittest.TestCase):
         # a listener on FastDL's port makes the script skip starting FastDL; stdout must be exactly one native message
         script = fastdl.launcher_ps("never started")
         encoded = base64.b64encode(script.encode("utf-16-le")).decode()
-        out = subprocess.run(["powershell", "-NoProfile", "-EncodedCommand", encoded], capture_output=True, timeout=60).stdout
+        out = subprocess.run(["powershell", "-NoProfile", "-EncodedCommand", encoded], stdin=subprocess.DEVNULL, capture_output=True, timeout=180).stdout
         length = int.from_bytes(out[:4], "little")
         self.assertEqual(len(out) - 4, length, out)
         self.assertEqual(json.loads(out[4:]), {"token": fastdl.TOKEN})

@@ -17,9 +17,9 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
           cache: pip
@@ -36,10 +36,10 @@ jobs:
         run: python test_fastdl.py
 
       - name: Batch import, range integrity, and quality regression tests
-        run: python -m unittest test_batch_import test_range_responses test_quality_lookup test_video_fallback test_video_overlay test_quality_sizes test_video_temp test_api_security test_resume_identity test_connection_engine test_dependency_updates -v
+        run: python -m unittest test_batch_import test_range_responses test_quality_lookup test_video_fallback test_video_overlay test_quality_sizes test_video_temp test_api_security test_resume_identity test_connection_engine test_dependency_updates test_account test_defender_scan test_sync test_remote test_tools test_perf_runtime -v
 
       - name: Browser extension regression tests
-        run: node --test test_extension.cjs test_button.cjs test_browser_downloads.cjs
+        run: node --test test_extension.cjs test_button.cjs test_browser_downloads.cjs test_relay.mjs
 
       - name: The tag must match APP_VERSION
         if: startsWith(github.ref, 'refs/tags/v')
@@ -58,7 +58,7 @@ jobs:
       - name: Upload the unsigned installer
         id: unsigned
         if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unsigned-installer
           path: dist/FastDL-Setup.exe
@@ -86,7 +86,7 @@ jobs:
           (Get-AuthenticodeSignature dist\FastDL-Setup.exe).Status
 
       - name: Keep the build files
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: FastDL-release-files
           path: |
@@ -98,5 +98,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" dist/FastDL-Setup.exe dist/latest.json dist/FastDL-Firefox.zip --title "FastDL $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes
+        # a release made by hand first gets these files replaced instead of failing the run
+        run: |
+          $files = "dist/FastDL-Setup.exe", "dist/latest.json", "dist/FastDL-Firefox.zip"
+          gh release view "$env:GITHUB_REF_NAME" *> $null
+          if ($LASTEXITCODE -eq 0) { gh release upload "$env:GITHUB_REF_NAME" @files --clobber }
+          else { gh release create "$env:GITHUB_REF_NAME" @files --title "FastDL $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes }
         shell: pwsh
