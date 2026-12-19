@@ -23,7 +23,7 @@ const context = vm.createContext({
     containsNode: link => selectedLinks.has(link), toString: () => selectedText }) },
   chrome: { runtime: { getURL: s => s,
     sendMessage: msg => { sent.push(msg); return response ? Promise.resolve(response) : new Promise(() => {}); }, onMessage: { addListener(fn) { messageListener = fn; } } } },
-  document: { createElement: () => host, readyState: 'loading', body: null,
+  document: { createElement: () => host, readyState: 'loading', body: null, baseURI: 'https://www.youtube.com/watch?v=test',
     visibilityState: 'visible', fullscreenElement: null, elementsFromPoint: () => under,
     addEventListener(type, fn) { (docEvents[type] ||= []).push(fn); },
     querySelectorAll: selector => selector === 'a[href], area[href]' ? links : selector === 'video' ? videos : [],

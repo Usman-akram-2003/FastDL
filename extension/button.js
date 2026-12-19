@@ -103,6 +103,11 @@
   const hidden = new WeakSet();
   let video = null, hideTimer = null, menuOpen = false, dlgOpen = false, info = null, pick = null, ctx = null;
   let prefetchedPage = "", prefetchedAt = 0;
+  // A player built in an about:blank / blob: frame has no address of its own: use the page that made it (same origin).
+  const pageUrl = () => {
+    if (/^https?:/i.test(location.href)) return location.href;
+    try { return parent.location.href; } catch { return document.referrer || location.href; }
+  };
 
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const size = n => { const u = ["B", "KB", "MB", "GB"]; let i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; } return n.toFixed(i ? 2 : 0) + " " + u[i]; };
@@ -130,9 +135,9 @@
     const add = (u, manifest, sz = 0) => {
       if (!u || typeof u !== "string") return;
       u = u.trim();
-      if (u.startsWith("//")) u = location.protocol + u;
+      if (u.startsWith("//")) u = new URL(pageUrl()).protocol + u;
       else if (u.startsWith("/") && !u.startsWith("//")) {
-        try { u = new URL(u, location.href).href; } catch { return; }
+        try { u = new URL(u, document.baseURI).href; } catch { return; }
       }
       if (/^https?:/i.test(u) && !seen.has(u)) {
         seen.add(u);
@@ -240,7 +245,7 @@
     const add = raw => {
       if (!raw || urls.size >= 500 || raw.startsWith("#")) return;
       try {
-        const url = new URL(raw, location.href);
+        const url = new URL(raw, document.baseURI);
         if (url.protocol !== "http:" && url.protocol !== "https:") return;
         url.hash = "";
         urls.add(url.href);
@@ -390,10 +395,10 @@
   // The lookup takes seconds, so it starts as soon as a video is hovered (not when its button is clicked):
   // by the time the user decides, the qualities are usually ready. Cached for 30 s per page.
   function prefetch(v = video) {
-    if (prefetchedPage === location.href && Date.now() - prefetchedAt < 120000) return; // FastDL keeps the answer 2 minutes
-    prefetchedPage = location.href;
+    if (prefetchedPage === pageUrl() && Date.now() - prefetchedAt < 120000) return; // FastDL keeps the answer 2 minutes
+    prefetchedPage = pageUrl();
     prefetchedAt = Date.now();
-    send({ type: "formats", pageUrl: location.href, src: v?.currentSrc,
+    send({ type: "formats", pageUrl: pageUrl(), src: v?.currentSrc,
       pageStreams: findPageStreams(), prefetch: true });
   }
   $(".main").addEventListener("pointerenter", () => prefetch());
@@ -419,7 +424,7 @@
     if (menuOpen) return closeMenu();
     const request = ++menuRequest;
     const pageStreams = findPageStreams();
-    ctx = { pageUrl: location.href, src: video?.currentSrc, pageStreams };
+    ctx = { pageUrl: pageUrl(), src: video?.currentSrc, pageStreams };
     menuOpen = true;
     menu.hidden = false;
     menu.innerHTML = `<div class="mstate">Finding available qualities... (starts FastDL if it's closed)</div>`;

@@ -25,7 +25,9 @@ def manifest():
         "permissions": perms + m["host_permissions"],
         "browser_action": {"default_title": m["action"]["default_title"], "default_icon": m["action"]["default_icon"]},
         "background": {"scripts": ["background.js"]},
-        "content_scripts": m["content_scripts"],
+        # Chrome's match_origin_as_fallback (players built in about:blank / blob: frames) is match_about_blank here
+        "content_scripts": [{**{k: v for k, v in c.items() if k != "match_origin_as_fallback"}, "match_about_blank": True}
+                            for c in m["content_scripts"]],
         "web_accessible_resources": m["web_accessible_resources"][0]["resources"],
         "browser_specific_settings": {"gecko": {
             "id": FIREFOX_ID, "strict_min_version": "140.0",

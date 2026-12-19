@@ -1206,7 +1206,7 @@
     background: var(--sp-bg);
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     user-select: none; cursor: default;
-    transition: opacity .38s cubic-bezier(.4, 0, .2, 1), transform .38s cubic-bezier(.4, 0, .2, 1);
+    transition: opacity .22s cubic-bezier(.4, 0, .2, 1), transform .22s cubic-bezier(.4, 0, .2, 1);
   }
   html[data-theme="dark"] #splash {
     --sp-bg: radial-gradient(ellipse 80% 70% at 50% 40%, #101e3b 0%, #091022 55%, #050811 100%);
@@ -1317,10 +1317,10 @@
     transform-origin: left; transform: scaleX(0);
   }
   .sp-lanes span:nth-child(4)::after { background: linear-gradient(90deg, var(--sp-cyan), var(--sp-amber)); }
-  #splash.active .sp-lanes span:nth-child(1)::after { animation: spFill .85s .35s cubic-bezier(.22, 1, .36, 1) forwards; }
-  #splash.active .sp-lanes span:nth-child(2)::after { animation: spFill .92s .55s cubic-bezier(.22, 1, .36, 1) forwards; }
-  #splash.active .sp-lanes span:nth-child(3)::after { animation: spFill .98s .75s cubic-bezier(.22, 1, .36, 1) forwards; }
-  #splash.active .sp-lanes span:nth-child(4)::after { animation: spFill 1.05s .95s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-lanes span:nth-child(1)::after { animation: spFill .45s .15s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-lanes span:nth-child(2)::after { animation: spFill .5s .25s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-lanes span:nth-child(3)::after { animation: spFill .5s .35s cubic-bezier(.22, 1, .36, 1) forwards; }
+  #splash.active .sp-lanes span:nth-child(4)::after { animation: spFill .5s .45s cubic-bezier(.22, 1, .36, 1) forwards; }
 
   /* Frosted studio badge at bottom */
   .sp-brand {
@@ -4135,15 +4135,15 @@ if (!DIALOG && !SOLO) {
 
 // The splash: on every app launch and whenever FastDL is reopened from the tray/Desktop/Start (called via
 // window.showSplash() by show_window() before the window becomes visible, so there is zero flash underneath).
-// Holds ~2.4 s after the first painted frame; click anywhere to skip immediately.
+// Holds 1 s at launch, 0.6 s on a reopen (long enough to see, short enough not to wait on); a click skips it.
 (() => {
   const splash = $("splash");
   if (SOLO || DIALOG) return splash.remove();
-  let timer = 0, raf = 0;
+  let timer = 0, raf = 0, hold = 1000;
   const hide = () => {
     clearTimeout(timer); cancelAnimationFrame(raf);
     splash.classList.add("gone");
-    timer = setTimeout(() => { splash.hidden = true; splash.classList.remove("active"); }, 420);
+    timer = setTimeout(() => { splash.hidden = true; splash.classList.remove("active"); }, 240);
   };
   const show = () => {
     clearTimeout(timer); cancelAnimationFrame(raf);
@@ -4151,7 +4151,7 @@ if (!DIALOG && !SOLO) {
     splash.hidden = false;
     void splash.offsetWidth; // restart entrance choreography cleanly on every reopen
     splash.classList.add("active");
-    raf = requestAnimationFrame(() => { timer = setTimeout(hide, 2400); });
+    raf = requestAnimationFrame(() => { timer = setTimeout(hide, hold); hold = 600; });
   };
   window.showSplash = show;
   splash.addEventListener("click", hide);
