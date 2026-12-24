@@ -332,28 +332,44 @@ def safe_member_path(dest_root, member_name):
 
 
 def _find_7z():
-    found = shutil.which("7z") or shutil.which("7za")
-    if found:
-        return found
     for base in (os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", "")):
         if base:
             p = os.path.join(base, "7-Zip", "7z.exe")
             if os.path.isfile(p):
                 return p
-    return None
+    return shutil.which("7z") or shutil.which("7za")
 
 
-def extract_archive(archive_path, dest_dir=None, password=None, delete_after=False):
-    """Safely extract .zip, .7z, .rar, or .tar.* into a subfolder with Zip-Slip protection."""
+def _fresh_folder(path):
+    """Makes `path`, or `path (1)`, `path (2)` ... when it exists: the archive's name is the website's to choose, and
+    "Programs.zip" must not overwrite files in the user's Downloads\\Programs."""
+    for n in range(10000):
+        p = f"{path} ({n})" if n else path
+        try:
+            os.makedirs(p)
+            return p
+        except FileExistsError:
+            pass
+    raise IOError("no free folder name")
+
+
+def extract_archive(archive_path, password=None, delete_after=False):
+    """Safely extract .zip, .7z, .rar, or .tar.* into a new subfolder with Zip-Slip protection. Nothing stays behind
+    when it fails (a wrong password, a broken archive)."""
     if not archive_path or not os.path.isfile(archive_path):
         raise ValueError("Archive file not found on disk.")
     if not is_archive(archive_path):
         raise ValueError("Unsupported archive format.")
 
-    parent = os.path.dirname(os.path.abspath(archive_path))
-    target_dir = os.path.abspath(dest_dir) if dest_dir else os.path.join(parent, archive_stem(archive_path))
-    os.makedirs(target_dir, exist_ok=True)
+    target_dir = _fresh_folder(os.path.join(os.path.dirname(os.path.abspath(archive_path)), archive_stem(archive_path)))
+    try:
+        return _extract_into(target_dir, archive_path, password, delete_after)
+    except BaseException:
+        shutil.rmtree(target_dir, ignore_errors=True)  # made just above: only this archive's files are in it
+        raise
 
+
+def _extract_into(target_dir, archive_path, password, delete_after):
     low = archive_path.lower()
     pwd = str(password or "")
     files_extracted = 0
@@ -382,7 +398,8 @@ def extract_archive(archive_path, dest_dir=None, password=None, delete_after=Fal
             raise IOError("Archive is corrupted or incomplete.") from e
     else:
         seven_z = _find_7z()
-        tar_exe = shutil.which("tar")
+        tar_exe = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "tar.exe")
+        tar_exe = tar_exe if os.path.isfile(tar_exe) else shutil.which("tar")
         if pwd and seven_z:
             # Inspect paths first with 7z l -slt
             lst = subprocess.run([seven_z, "l", "-slt", f"-p{pwd}", archive_path],

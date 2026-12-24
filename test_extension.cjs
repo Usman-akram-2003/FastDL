@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const event = () => ({ addListener() {} });
 let calls = 0, available = true, fail = false, timeout = false, body, cookieStall = false, cookieReads = 0;
-let launcherKey = 'key-1', launcherAsks = 0, staleKey = null, sentKeys = [];
+let launcherKey = 'key-1', serverKey = 'key-1', launcherAsks = 0, sentKeys = [];
 const chrome = {
   action: { onClicked: event(), setBadgeText() {}, setBadgeBackgroundColor() {} },
   webRequest: { onHeadersReceived: event(), onBeforeRequest: event(), onBeforeSendHeaders: event() },
@@ -13,12 +13,13 @@ const chrome = {
   downloads: { onCreated: event() }, contextMenus: { onClicked: event() },
   cookies: { getAll: async () => { cookieReads++; return cookieStall ? new Promise(() => {}) : []; } }, storage: {},
 };
-const context = vm.createContext({ chrome, URL, URLSearchParams, TextEncoder, Uint8Array,
+const context = vm.createContext({ chrome, URL, URLSearchParams, TextEncoder, Uint8Array, crypto,
   navigator: { userAgent: 'test' }, setTimeout, console, AbortSignal,
   fetch: async (url, options) => {
     if (url.endsWith('/power')) return { ok: available };
+    if (url.includes('/hello?n=')) return { ok: true, json: async () => ({ proof: require('node:crypto')
+      .createHmac('sha256', serverKey).update('fastdl-server:' + url.split('n=')[1]).digest('hex') }) };
     sentKeys.push(options.headers['X-FastDL']);
-    if (staleKey && options.headers['X-FastDL'] === staleKey) return { ok: false, status: 403, json: async () => ({ error: 'forbidden' }) };
     calls++;
     if (url.endsWith('/formats')) assert.equal(options.signal instanceof AbortSignal, true, 'quality requests have a deadline');
     if (timeout) throw Object.assign(new Error('timed out'), { name: 'TimeoutError' });
@@ -85,11 +86,16 @@ vm.runInContext(fs.readFileSync('extension/background.js', 'utf8') +
   console.log('4 detected-stream and normal-download routing scenarios passed');
   assert.equal(launcherAsks, 1, 'the key is fetched from the launcher once and then kept');
   assert.ok(sentKeys.length > 3 && sentKeys.every(k => k === 'key-1'), 'every request carries the launcher key');
-  staleKey = 'key-1'; launcherKey = 'key-2'; sentKeys = [];
+  launcherKey = serverKey = 'key-2'; sentKeys = [];
   await context.handlers.download({ ...request, format: '22' }, tab);
-  assert.deepEqual(sentKeys, ['key-1', 'key-2'], 'a refused key is renewed from the launcher and the request retried once');
+  assert.deepEqual(sentKeys, ['key-2'], 'FastDL made a new key: fetched from the launcher, the old one is not sent');
   assert.equal(launcherAsks, 2);
-  console.log('2 API key scenarios passed');
+  serverKey = 'someone-else'; sentKeys = []; body = null;
+  await assert.rejects(context.handlers.download({ ...request, format: '22' }, tab), /Another program/);
+  assert.deepEqual([sentKeys, body], [[], null], 'a program that only took the port gets no key, no cookies, no link');
+  assert.equal(launcherAsks, 3, 'and FastDL is not started over and over for it');
+  serverKey = 'key-2';
+  console.log('3 API key scenarios passed');
   calls = 0;
   const manifest = { url: 'https://cdn.example/master.m3u8', manifest: true };
   const site = { pageUrl: 'https://videos.example/watch/1' };

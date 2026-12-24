@@ -61,6 +61,21 @@ class PowerToolsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 fastdl_tools.extract_archive(evil_zip)
             self.assertFalse(os.path.exists(os.path.join(td, "escaped.txt")))
+            self.assertFalse(os.path.exists(os.path.join(td, "evil")), "nothing stays behind")
+
+    def test_an_archive_never_unpacks_into_an_existing_folder(self):
+        with tempfile.TemporaryDirectory() as td:
+            mine = os.path.join(td, "Programs", "tool.exe")
+            os.makedirs(os.path.dirname(mine))
+            with open(mine, "w") as f:
+                f.write("the user's own")
+            pack = os.path.join(td, "Programs.zip")
+            with zipfile.ZipFile(pack, "w") as zf:
+                zf.writestr("tool.exe", "planted")
+            res = fastdl_tools.extract_archive(pack)
+            self.assertEqual(os.path.basename(res["folder"]), "Programs (1)")
+            with open(mine) as f:
+                self.assertEqual(f.read(), "the user's own")
 
     def test_archive_detection_and_stem(self):
         self.assertTrue(fastdl_tools.is_archive("a.zip"))

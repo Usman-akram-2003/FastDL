@@ -52,4 +52,9 @@ for (const [path, method] of [["/rest/v1/profiles", "POST"], ["/rest/v1/user_set
   assert.equal((await call(path, method)).status, 404, `${method} ${path} must not pass`);
 }
 assert.equal(sent.length, 12);
-console.log("relay: 23 scenarios passed");
+r = await call("/auth/passkey", "GET");
+assert.match(r.headers.get("content-security-policy"), /form-action http:\/\/127\.0\.0\.1:9614;/, "a passkey answer goes to FastDL's port only");
+const page = await r.text();
+assert.match(page, /port !== 9614/);
+assert.doesNotMatch(page, /setTimeout\(run/, "never without the user's click");
+console.log("relay: 26 scenarios passed");

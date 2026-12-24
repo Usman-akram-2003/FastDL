@@ -313,6 +313,14 @@ async function start() {
   if (!session) { $("signIn").hidden = false; return show("Sign in with the Google account you made admin."); }
   me = session.user;
   $("who").textContent = me.email; $("signOut").hidden = false;
+  // An account with 2FA: the server (supabase/security.sql) answers only after the code
+  const { data: level } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (level && level.nextLevel === "aal2" && level.currentLevel !== "aal2") {
+    const { data: f } = await db.auth.mfa.listFactors();
+    const code = (prompt("Enter the 6-digit code from your authenticator app") || "").replace(/\s/g, "");
+    const { error: wrong } = await db.auth.mfa.challengeAndVerify({ factorId: f?.totp?.[0]?.id, code });
+    if (wrong) return fail(new Error("That code didn't work. Reload this page to try again."));
+  }
   const { data: admin, error } = await db.rpc("is_admin");
   if (error) return fail(error);
   if (!admin) return show("This account isn't an admin. In Supabase → SQL Editor, run the line at the end of supabase/accounts.sql with this email.");

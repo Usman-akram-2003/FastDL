@@ -108,7 +108,7 @@ The MIT license covers the code, not the FastDL name or logo. You are welcome to
 | `fastdl_remote.py` | cross-device Remote Control heartbeat, live transfer snapshots, and command queue |
 | `fastdl_tools.py` | playlist batch inspector, bundled `ffmpeg` media converter/trimmer, and Zip-Slip safe archive extractor |
 | `ui.html` | the interface (dashboard, My Devices, Cloud History, progress windows, dialogs) |
-| `supabase/` | Postgres schemas & RPCs (`accounts.sql`, `sync.sql`, `remote.sql`) and Cloudflare Worker relay (`relay-worker.js`) |
+| `supabase/` | Postgres schemas & RPCs (`accounts.sql`, `sync.sql`, `remote.sql`, `security.sql`) and Cloudflare Worker relay (`relay-worker.js`) |
 | `extension/` | the browser extension (Chrome, Edge, Brave) |
 | `firefox.py` | packs the same extension for Firefox |
 | `docs/` | the website & admin dashboard (GitHub Pages) |

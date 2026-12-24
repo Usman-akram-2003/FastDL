@@ -57,6 +57,19 @@ class ApiSecurityTests(unittest.TestCase):
         self.assertEqual(self.status("GET", "/"), 200)  # the page and its logo carry no secrets
         self.assertEqual(self.status("GET", "/logo.png"), 200)
 
+    def test_fastdl_proves_itself_before_it_gets_the_key(self):
+        self.assertTrue(fastdl.fastdl_answers())
+        with patch.object(fastdl, "server_proof", return_value="0" * 64):  # a program without the key
+            self.assertEqual(self.status("GET", "/api/hello?n=" + "a" * 24), 200)
+        with patch.object(fastdl, "TOKEN", "x" * 43):
+            theirs = fastdl.server_proof("a" * 24)
+        self.assertNotEqual(theirs, fastdl.server_proof("a" * 24))
+        for bad in ("", "short", "a" * 65, "a" * 20 + "%0a"):
+            self.assertEqual(self.status("GET", "/api/hello?n=" + bad), 400, bad)
+        self.assertEqual(self.status("GET", "/api/hello?n=" + "a" * 24, {"Host": "evil.example"}), 403)
+        with patch.object(fastdl, "PORT", 1):
+            self.assertFalse(fastdl.fastdl_answers())
+
     def test_foreign_hosts_and_sites_are_refused_even_with_the_key(self):
         good = {"X-FastDL": fastdl.TOKEN}
         self.assertEqual(self.status("GET", "/api/settings", {**good, "Host": f"evil.example:{self.port}"}), 403)

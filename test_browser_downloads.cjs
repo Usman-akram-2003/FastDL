@@ -4,6 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const event = () => ({ addListener(fn) { this.listener = fn; } });
 let operations = [], requests = [], accept = true, extraction;
+let serverKey = 'key';
 const options = { ask_browser: true, skip_smaller_mb: 1, skip_types: 'jpg png' };
 const chrome = {
   action: { onClicked: event(), setBadgeText() {}, setBadgeBackgroundColor() {} },
@@ -12,7 +13,7 @@ const chrome = {
     extraction = { tabId, message, options };
     return ['https://files.example/a.zip'];
   } },
-  runtime: { onMessage: event(), onInstalled: event() },
+  runtime: { onMessage: event(), onInstalled: event(), sendNativeMessage: async () => ({ token: 'key' }) },
   downloads: { onCreated: event(),
     pause: async id => operations.push(['pause', id]),
     cancel: async id => operations.push(['cancel', id]),
@@ -21,9 +22,11 @@ const chrome = {
   contextMenus: { onClicked: event(), create() {} },
   cookies: { getAll: async () => [] }, storage: {},
 };
-const context = vm.createContext({ chrome, URL, URLSearchParams, TextEncoder, Uint8Array,
+const context = vm.createContext({ chrome, URL, URLSearchParams, TextEncoder, Uint8Array, crypto,
   navigator: { userAgent: 'test' }, setTimeout: () => 0, console, AbortSignal,
   fetch: async (url, request) => {
+    if (url.includes('/hello?n=')) return { ok: true, json: async () => ({ proof: require('node:crypto')
+      .createHmac('sha256', serverKey).update('fastdl-server:' + url.split('n=')[1]).digest('hex') }) };
     if (url.endsWith('/settings')) return { ok: true, json: async () => options };
     requests.push({ url, body: JSON.parse(request.body) });
     return { ok: accept, json: async () => accept ? { window: true, ok: true } : { error: 'declined' } };
@@ -76,7 +79,7 @@ async function download(overrides = {}) {
     operations = []; requests = [];
     let suggested = 0;
     assert.equal(chromium.downloads.onDeterminingFilename.listener({ ...item, ...overrides }, () => suggested++), true);
-    await new Promise(r => setImmediate(r)); for (let i = 0; i < 20; i++) await null;
+    await new Promise(r => setTimeout(r, 60)); // the port's owner is checked first (crypto runs on another thread)
     return suggested;
   }
   accept = true;
@@ -85,8 +88,11 @@ async function download(overrides = {}) {
   accept = false;
   assert.equal(await early(), 1, 'declined: the browser carries on with its own name');
   assert.deepEqual(operations, [], 'nothing paused, nothing to resume');
-  accept = true;
+  accept = true; serverKey = 'someone-else';
+  assert.equal(await early(), 1, 'another program on the port: the browser keeps the download');
+  assert.deepEqual([operations, requests], [[], []]);
+  serverKey = 'key';
   assert.equal(await early({ filename: 'image.jpg' }), 1, 'left to the browser by type');
   assert.equal(requests.length, 0);
-  console.log('3 early (before Save As) handoff scenarios passed');
+  console.log('4 early (before Save As) handoff scenarios passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

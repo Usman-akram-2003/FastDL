@@ -9,6 +9,8 @@
 AppId={{E73448EF-A59C-449F-BDEA-8CDE4711F725}
 AppName=FastDL
 AppVersion={#AppVersion}
+; the file's own version: FastDL's updater checks that it is the one latest.json announces
+VersionInfoVersion={#AppVersion}
 AppPublisher=FastDL
 DefaultDirName={localappdata}\Programs\FastDL
 PrivilegesRequired=lowest

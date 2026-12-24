@@ -32,21 +32,39 @@ async function getKey(fresh = false) {
   return apiKey || "";
 }
 
-async function call(path, body, retry = true) {
+// While FastDL is closed, any program on this PC (another Windows user's too) can listen on its port. So before it gets
+// the key, cookies or links, whoever answers there must prove it knows the key: an HMAC of a random number.
+const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
+async function isFastDL(key) { // throws when nothing is listening
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(16))), text = new TextEncoder();
+  const r = await fetch(API + "/hello?n=" + nonce, { signal: AbortSignal.timeout(5000) });
+  const proof = r.ok ? (await r.json()).proof : "";
+  const k = await crypto.subtle.importKey("raw", text.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return proof === hex(await crypto.subtle.sign("HMAC", k, text.encode("fastdl-server:" + nonce)));
+}
+async function provenKey() {
+  for (const fresh of [false, true]) { // a second try with a new key: FastDL may have made one
+    const key = await getKey(fresh);
+    if (key && await isFastDL(key)) return key;
+  }
+  throw Object.assign(new Error("Another program is using FastDL's port, or FastDL is older than this extension. Update FastDL, then restart it."), { name: "NotFastDL" });
+}
+
+async function call(path, body) {
+  const key = await provenKey();
   const r = await fetch(API + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-FastDL": await getKey() },
+    headers: { "Content-Type": "application/json", "X-FastDL": key },
     body: JSON.stringify(body),
     ...(path === "/formats" ? { signal: AbortSignal.timeout(45000) } : {}),
   });
-  if (r.status === 403 && retry) { await getKey(true); return call(path, body, false); } // FastDL made a new key
   return { ok: r.ok, ...(await r.json()) };
 }
 
 // FastDL closed? Start it, like IDM: the browser runs FastDL's registered launcher (native messaging;
 // FastDL registers it each time it starts), then we wait until it answers. One start for many callers.
 let starting = null;
-const alive = () => fetch(API + "/power").then(r => r.ok || r.status === 403, () => false); // 403: running, our key is stale
+const alive = () => fetch(API + "/power").then(r => r.ok || r.status === 403, () => false); // 403: running (no key is sent here)
 function startFastDL() {
   starting ??= (async () => {
     await askLauncher(); // launches FastDL; an "error" here is normal too: the launcher may exit at once
@@ -63,7 +81,7 @@ async function api(path, body) {
   try {
     return await call(path, body);
   } catch (e) { // nothing listening
-    if (e.name === "TimeoutError" || e.name === "AbortError") throw e;
+    if (["TimeoutError", "AbortError", "NotFastDL"].includes(e.name)) throw e;
     if (!(await startFastDL())) throw new Error("FastDL could not start");
     return call(path, body);
   }
@@ -278,7 +296,7 @@ ext.runtime.onMessage.addListener((msg, sender, reply) => {
 let opts = null, optsAt = 0;
 async function browserOptions() {
   if (!opts || Date.now() - optsAt > 30000) {
-    try { const r = await fetch(API + "/settings", { headers: { "X-FastDL": await getKey() } }); if (r.ok) { opts = await r.json(); optsAt = Date.now(); } } catch {}
+    try { const r = await fetch(API + "/settings", { headers: { "X-FastDL": await provenKey() } }); if (r.ok) { opts = await r.json(); optsAt = Date.now(); } } catch {}
   }
   return opts || { ask_browser: true, skip_smaller_mb: 0, skip_types: "jpg jpeg png gif webp svg ico bmp" };
 }

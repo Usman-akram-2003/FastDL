@@ -851,7 +851,7 @@ with tempfile.TemporaryDirectory() as tdir:
     pub, prv = os.path.join(tdir, "a.torrent"), os.path.join(tdir, "b.torrent")
     open(pub, "wb").write(b"d4:infod6:lengthi1e4:name1:aee")
     open(prv, "wb").write(b"d4:infod6:lengthi1e4:name1:a7:privatei1eee")
-    assert not fastdl.is_private(pub) and fastdl.is_private(prv) and fastdl.is_private(os.path.join(tdir, "missing"))
+    assert not fastdl.is_private(open(pub, "rb").read()) and fastdl.is_private(open(prv, "rb").read())
 
 # ---- more sites, fewer walls ----
 # a download link that expires mid-download: the page it came from lists the new one (a token in the address changes per visit)

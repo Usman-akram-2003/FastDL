@@ -172,6 +172,12 @@ class Sync:
             json.dump(self.s, f)
         os.replace(self.file + ".tmp", self.file)
 
+    def forget_account(self):
+        """Signed out, or the account deleted: its history from other devices doesn't stay on this PC."""
+        with self.lock:
+            self.s = {"owner": "", "last_sync": None, "last_ok": 0.0, "settings_at": "", "history": {}, "tombstones": {}}
+            self._save()
+
     def _reset_if_account_changed(self):
         email = (self.account.state().get("email") or "").lower()
         if email and self.s.get("owner") and self.s.get("owner") != email:

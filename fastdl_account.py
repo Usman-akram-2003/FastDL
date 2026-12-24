@@ -102,6 +102,7 @@ class Account:
         self.lock = threading.RLock()
         self.verifier, self.pending_at = None, 0.0
         self.google_nonce, self.google_direct = None, False
+        self.google_state = ""
         self._pk_pending = None  # {mode, state, challenge_id, at}
         self.checked_at = 0.0  # last check-in attempt
         self.s = self._load()
@@ -253,11 +254,9 @@ class Account:
         return self._store_session(got)
 
     def _fetch_verified_totp(self, access):
-        """Return the first verified TOTP factor dict for the current user, or None (tolerates older relays/mocks)."""
-        try:
-            user = self._call("/auth/v1/user", None, token=access, method="GET")
-        except (urllib.error.HTTPError, OSError, ValueError):
-            return None
+        """Return the first verified TOTP factor dict for the current user, or None. No answer is an error, not "no 2FA":
+        otherwise a sign-in could skip the code by having this one request fail."""
+        user = self._call("/auth/v1/user", None, token=access, method="GET")
         if not isinstance(user, dict):
             return None
         for f in user.get("factors") or ():
@@ -316,6 +315,7 @@ class Account:
                 raw_nonce = secrets.token_urlsafe(32)
                 hashed_nonce = hashlib.sha256(raw_nonce.encode()).hexdigest()
                 self.google_nonce, self.google_direct = raw_nonce, True
+                self.google_state = secrets.token_urlsafe(24)
                 return "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
                     "client_id": client_id,
                     "redirect_uri": redirect,
@@ -324,6 +324,7 @@ class Account:
                     "code_challenge": challenge,
                     "code_challenge_method": "S256",
                     "nonce": hashed_nonce,
+                    "state": self.google_state,
                     "prompt": "select_account",
                 })
             self.google_nonce, self.google_direct = None, False
@@ -331,14 +332,16 @@ class Account:
             "provider": "google", "redirect_to": redirect,
             "code_challenge": challenge, "code_challenge_method": "s256"})
 
-    def finish(self, code):
-        """The browser came back with a code: sign in and check in. None, or what went wrong (for the browser tab)."""
+    def finish(self, code, state=""):
+        """The browser came back with a code: sign in and check in. None, or what went wrong (for the browser tab).
+        Any web page can send a browser here with a made-up code, so only a code that works uses the sign-in up: a
+        wrong one must not cancel the real one."""
         with self.lock:
             if not self.verifier or time.time() - self.pending_at > PENDING:
                 return "This sign-in has expired. Start again from FastDL."
-            verifier, self.verifier = self.verifier, None
-            direct, nonce = self.google_direct, self.google_nonce
-            self.google_direct, self.google_nonce = False, None
+            verifier, direct, nonce = self.verifier, self.google_direct, self.google_nonce
+            if direct and not hmac.compare_digest(state.encode(), self.google_state.encode()):
+                return "This isn't the sign-in FastDL started. Start again from FastDL."
             try:
                 if direct:
                     got = self._call("/auth/google-exchange", {
@@ -354,6 +357,7 @@ class Account:
                 return "Google sign-in didn't complete. Start again from FastDL."
             except OSError:
                 return "Couldn't reach FastDL's sign-in server. Check your connection and try again."
+            self.verifier, self.google_direct, self.google_nonce = None, False, None
             self.s["message"] = None
             try:
                 self._complete_login(access)
@@ -566,7 +570,7 @@ class Account:
                 cred = json.loads(payload_json)
             except (TypeError, ValueError):
                 return "Malformed Passkey response."
-            cid = pending.get("challenge_id")
+            cid, access = pending.get("challenge_id"), None
             try:
                 if mode == "register":
                     self._verify_passkey_payload(
@@ -581,6 +585,8 @@ class Account:
                 self._complete_login(access)
                 return None
             except (urllib.error.HTTPError, OSError, SignedOut) as e:
+                if access:  # signed in, but whether this account has 2FA couldn't be asked: not a sign-in to keep
+                    self._forget(None)
                 return _friendly_auth_error(e, "Passkey verification failed. Try again.")
 
     def passkey_delete(self, passkey_id):
@@ -664,6 +670,8 @@ class Account:
         if not self.required:
             return
         with self.lock:
+            if self.s.get("mfa_pending"):  # the server refuses this sign-in until the 2FA code is entered
+                return
             self.checked_at = time.time()
             try:
                 access, refreshed = self._access_token()

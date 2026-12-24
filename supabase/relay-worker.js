@@ -82,7 +82,7 @@ function jsonRes(obj, status = 200, extraHeaders = {}) {
 
 // Self-contained Windows Hello / WebAuthn bridge page served over HTTPS on the Relying Party domain.
 // Receives only public WebAuthn challenge options via URL #fragment (never access tokens) and posts the
-// signed assertion/attestation back to FastDL on 127.0.0.1:<port>/auth/passkey-callback with the state nonce.
+// signed assertion/attestation back to FastDL on 127.0.0.1:9614/auth/passkey-callback with the state nonce.
 const PASSKEY_BRIDGE_HTML = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -150,7 +150,7 @@ const PASSKEY_BRIDGE_HTML = `<!DOCTYPE html>
     goBtn.disabled = false;
   }
 
-  if ((mode !== "signin" && mode !== "register") || !Number.isInteger(port) || port < 1024 || port > 65535 || state.length < 16 || !optsRaw) {
+  if ((mode !== "signin" && mode !== "register") || port !== 9614 || state.length < 16 || !optsRaw) {
     titleEl.textContent = "Invalid Passkey request";
     msgEl.textContent = "Please start Passkey sign-in again from FastDL.";
     goBtn.style.display = "none";
@@ -169,8 +169,8 @@ const PASSKEY_BRIDGE_HTML = `<!DOCTYPE html>
   const pub = parsed.publicKey || parsed.options || parsed;
   titleEl.textContent = mode === "register" ? "Add a Passkey to FastDL" : "Sign in to FastDL";
   msgEl.textContent = mode === "register"
-    ? "Use Windows Hello (PIN, fingerprint, face) or a security key to register a passkey."
-    : "Confirm with Windows Hello (PIN, fingerprint, face) or your security key.";
+    ? "Only continue if you just chose to add a passkey in FastDL. Windows Hello (PIN, fingerprint, face) or a security key comes next."
+    : "Only continue if you just chose passkey sign-in in FastDL. Didn't? Close this tab: someone else may be trying to sign in as you.";
 
   function postBack(payloadObj, errorText) {
     const form = document.getElementById("cb");
@@ -233,8 +233,7 @@ const PASSKEY_BRIDGE_HTML = `<!DOCTYPE html>
     }
   }
 
-  goBtn.addEventListener("click", run);
-  setTimeout(run, 150);
+  goBtn.addEventListener("click", run); // never by itself: any website can open this page
 })();
 </script>
 </body>
@@ -257,7 +256,7 @@ export default {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
           "x-frame-options": "DENY",
-          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action http://127.0.0.1:*; frame-ancestors 'none'",
+          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action http://127.0.0.1:9614; frame-ancestors 'none'",
         },
       });
     }

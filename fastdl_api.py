@@ -58,13 +58,19 @@ class API(BaseHTTPRequestHandler):
         return hmac.compare_digest(self.headers.get("X-FastDL", "").encode(), F.TOKEN.encode())
 
     def do_GET(self):
-        if not self.trusted(public=urllib.parse.urlparse(self.path).path in ("/", "/logo.png", "/auth/callback")):
+        if not self.trusted(public=urllib.parse.urlparse(self.path).path in ("/", "/logo.png", "/auth/callback", "/api/hello")):
             return self.send(403, {"error": "forbidden"})
+        if self.path.startswith("/api/hello?n="):  # "are you FastDL?", asked before the key is sent (fastdl.server_proof)
+            nonce = self.path[len("/api/hello?n="):]
+            if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", nonce):
+                return self.send(400, {"error": "bad nonce"})
+            return self.send(200, {"proof": F.server_proof(nonce)})
         if urllib.parse.urlparse(self.path).path == "/auth/callback":
             # Back from Google sign-in, in the user's own browser (no key: a plain page visit; the Host check applies).
             # Any page could send a browser here, but a code only signs in with the PKCE verifier this app holds.
-            code = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("code", [""])[0]
-            problem = F.ACCOUNT.finish(code) if code else "Sign-in was cancelled."
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            code = q.get("code", [""])[0]
+            problem = F.ACCOUNT.finish(code, q.get("state", [""])[0]) if code else "Sign-in was cancelled."
             if not problem:
                 F.show_window()
                 if not F.ACCOUNT.state().get("mfa_required") and getattr(F, "SYNC", None) is not None:
@@ -172,9 +178,13 @@ class API(BaseHTTPRequestHandler):
                 return self.send(400, {"error": str(e)})
         if p == ["api", "account", "signout"]:
             F.ACCOUNT.sign_out()
+            if getattr(F, "SYNC", None) is not None:
+                F.SYNC.forget_account()
             return self.send(200, F.ACCOUNT.state())
         if p == ["api", "account", "delete"]:
             problem = F.ACCOUNT.delete()
+            if not problem and getattr(F, "SYNC", None) is not None:
+                F.SYNC.forget_account()
             return self.send(400 if problem else 200, {"error": problem} if problem else F.ACCOUNT.state())
         return self.send(404, {"error": "not found"})
 

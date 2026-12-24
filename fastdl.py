@@ -3,11 +3,15 @@
 python fastdl.py               -> starts the app at http://127.0.0.1:9614
 python fastdl.py URL [folder]  -> download from the command line
 """
-import base64, contextlib, copy, datetime, functools, glob, hashlib, html.parser, http.client, io, ipaddress, json, os, queue, re, secrets, shutil, socket, subprocess, sys, threading, time, types
+import base64, contextlib, copy, datetime, functools, glob, hashlib, hmac, html.parser, http.client, io, ipaddress, json, os, queue, re, secrets, shutil, socket, subprocess, sys, threading, time, types
 import urllib.error, urllib.parse, urllib.request, uuid, webbrowser
 from email.message import Message
 
 FROZEN = getattr(sys, "frozen", False)  # running as FastDL.exe (PyInstaller)
+
+# Windows' own programs by full path: a powershell.exe planted in some folder must never run instead
+SYSTEM32 = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32")
+POWERSHELL = os.path.join(SYSTEM32, "WindowsPowerShell", "v1.0", "powershell.exe")
 
 # Check HTTPS certificates the way Windows (and so Chrome and IDM) does. Python's own check fails on servers
 # that send an incomplete certificate chain ("unable to get local issuer certificate", seen on okcdn.ru);
@@ -165,6 +169,24 @@ def load_token():
 
 
 TOKEN = load_token()
+
+
+def server_proof(nonce):
+    """What only a FastDL with this user's key can answer to a random number. Another Windows user's program can take
+    FastDL's port while FastDL is closed; so whoever is about to send the key (or cookies) asks for this first."""
+    return hmac.new(TOKEN.encode(), b"fastdl-server:" + nonce.encode(), hashlib.sha256).hexdigest()
+
+
+def fastdl_answers():
+    """Is the program on FastDL's port this user's FastDL?"""
+    nonce = secrets.token_urlsafe(24)
+    try:
+        with DIRECT.open(f"http://127.0.0.1:{PORT}/api/hello?n={nonce}", timeout=5) as r:
+            return hmac.compare_digest(r.read(200).decode("ascii", "replace").encode(), json.dumps({"proof": server_proof(nonce)}).encode())
+    except (OSError, http.client.HTTPException):
+        return False
+
+
 MAX_BODY = 32 * 1024 * 1024  # a 20 MB .torrent as base64 is the biggest legitimate request
 
 
@@ -525,7 +547,7 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
     storage servers), they stay behind: urllib would send them along, to a third party."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new is not None and site_of(newurl) != site_of(req.full_url):
+        if new is not None and not may_get_cookies(req.full_url, newurl):
             for h in ("Cookie", "Authorization"):
                 new.headers.pop(h, None)
                 new.unredirected_hdrs.pop(h, None)
@@ -575,6 +597,24 @@ def pick_dest(folder, name, url):
         elif not os.path.exists(dest) and not os.path.exists(dest + ".fdpart"):
             return dest
     raise IOError("no free filename")
+
+
+def mark_from_internet(path, url=""):
+    """Windows' "this came from the internet" mark, as browsers set it: SmartScreen and Office's Protected View go by it.
+    For a folder: every file in it. Only the site is noted, never the whole link (it can hold a personal key).
+    A disk that can't keep the mark (FAT, some network drives) leaves the file as it is."""
+    if os.name != "nt" or not path:
+        return
+    p = urllib.parse.urlsplit(url)
+    host = f"HostUrl={p.scheme}://{p.hostname}/\r\n" if p.scheme in ("http", "https") and p.hostname else ""
+    for f in [os.path.join(r, n) for r, _, names in os.walk(path) for n in names] if os.path.isdir(path) else [path]:
+        try:
+            if not os.path.isfile(f):  # opening the mark would create an empty file (the antivirus just took this one)
+                continue
+            with open(f + ":Zone.Identifier", "w", encoding="utf-8", newline="") as s:
+                s.write("[ZoneTransfer]\r\nZoneId=3\r\n" + host)
+        except OSError:
+            pass
 
 
 HTTP_ERRORS = {
@@ -674,8 +714,24 @@ def friendly_error(e):
 
 def site_of(url):
     """Site a server belongs to: rr3---sn-x.googlevideo.com and rr5---sn-y.googlevideo.com are one site."""
-    host = urllib.parse.urlparse(url).hostname or ""
-    return host if host.replace(".", "").isdigit() else ".".join(host.split(".")[-2:])
+    host = (urllib.parse.urlparse(url).hostname or "").rstrip(".")
+    if host.replace(".", "").isdigit() or ":" in host:
+        return host
+    labels = host.split(".")
+    # a.co.uk and b.co.uk are two sites. ponytail: the usual country endings, not the whole Public Suffix List
+    country = len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in ("co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go")
+    return ".".join(labels[-3 if country else -2:])
+
+
+def may_get_cookies(owner, url):
+    """The browser's cookies for [owner]'s site may go to [url]: the same site, and never from https down to plain http."""
+    return site_of(owner) == site_of(url) and not (owner.lower().startswith("https:") and url.lower().startswith("http:"))
+
+
+def headers_for(headers, owner, url):
+    """The browser's headers for a request to [url], when their cookies belong to [owner]."""
+    keep = may_get_cookies(owner, url)
+    return {k: v for k, v in (headers or {}).items() if keep or k.lower() not in ("cookie", "authorization")}
 
 
 def tuned_conns(site):
@@ -896,25 +952,32 @@ class Download:
 
     def _headers_for(self, url):
         """The browser's headers, without its cookies when url is another site: those belong to self.url's site."""
-        same = site_of(url) == site_of(self.url)
-        return {k: v for k, v in self.given.items() if same or k.lower() not in ("cookie", "authorization")}
+        return headers_for(self.given, self.url, url)
+
+    def _send(self, url):
+        """Everything a request to [url] carries. Every request of a download goes through here or _SafeRedirect."""
+        return {**UA, **self._headers_for(url)}
+
+    def _move_to(self, url):
+        """This download continues from another address."""
+        self.given = self._headers_for(url)
+        self.url, self.headers = url, {**UA, **self.given}
 
     def _ask_again(self):
         for url in dict.fromkeys(u for u in (self.url, self.source) if u):
             try:
-                final, _, size, _ = probe(url, {**UA, **self._headers_for(url)})
+                final, _, size, _ = probe(url, self._send(url))
             except Exception:
                 continue
             if size == self.size:
                 if url != self.url:
-                    self.given = self._headers_for(final)
-                    self.url, self.headers = final, {**UA, **self.given}
+                    self._move_to(final)
                 return True
         return False
 
     def _fresh_from_page(self):
         try:
-            found = grab_links(self.page, {k: v for k, v in self.given.items() if k in ("Cookie", "User-Agent", "Referer")})
+            found = grab_links(self.page, {k: v for k, v in self._headers_for(self.page).items() if k in ("Cookie", "User-Agent", "Referer")})
         except Exception as e:
             print("refresh link (page):", e)
             return False
@@ -924,7 +987,7 @@ class Download:
 
         def size_of(l):
             try:
-                return probe(l["url"], {**UA, **self.given})[2]
+                return probe(l["url"], self._send(l["url"]))[2]
             except Exception:
                 return None
 
@@ -933,19 +996,20 @@ class Download:
             sizes = list(pool.map(size_of, cands))
         for l, size in zip(cands, sizes):
             if size == self.size:
-                self.url, self.headers = l["url"], {**UA, **self.given}
+                self._move_to(l["url"])
                 return True
         return False
 
     def _fresh_from_video_site(self):
         try:
             import yt_dlp
-            with yt_dlp.YoutubeDL(ytdlp_opts({"quiet": True, "noplaylist": True, "http_headers": self.given}, self.given)) as ydl:
+            hdr = self._headers_for(self.page)
+            with yt_dlp.YoutubeDL(ytdlp_opts({"quiet": True, "noplaylist": True, "http_headers": hdr}, hdr)) as ydl:
                 info = ydl.extract_info(self.page, download=False)
             for f in sorted(info.get("formats") or [info], key=lambda f: -(f.get("height") or 0)):
                 if f.get("protocol") not in ("http", "https") or not f.get("url"):
                     continue
-                headers = {**self.given, **(f.get("http_headers") or {})}
+                headers = {**self._headers_for(f["url"]), **(f.get("http_headers") or {})}
                 size = f.get("filesize") or probe(f["url"], {**UA, **headers})[2]
                 if size == self.size:
                     self.url, self.given, self.headers = f["url"], headers, {**UA, **headers}
@@ -993,7 +1057,8 @@ class Download:
             r, self._response = self._response or self._open_post(), None
             if r.geturl() != self.url:  # the form led to the real file's address: an ordinary link from here on
                 r.close()
-                self.url, self.post = r.geturl(), None
+                self.post = None
+                self._move_to(r.geturl())
             else:  # the server answered the form with the file itself: one connection, from the start
                 m = Message()
                 m["content-disposition"] = r.headers.get("Content-Disposition", "")
@@ -1005,7 +1070,7 @@ class Download:
                 if not self.stop.is_set():
                     os.replace(part, self.dest)
                 return
-        found = probe(self.url, self.headers)
+        found = probe(self.url, self._send(self.url))
         url, name, self.size, ranged = found
         self.validator = found.validator
         self.ranged, self.phase = ranged, ""
@@ -1039,7 +1104,7 @@ class Download:
         self.active = 1
         row = {"n": 1, "got": 0, "info": "Connecting...", "via": None}
         self.workers = [row]
-        opened = response or urllib.request.urlopen(urllib.request.Request(url, headers=self.headers), timeout=30)
+        opened = response or urllib.request.urlopen(urllib.request.Request(url, headers=self._send(url)), timeout=30)
         with opened as r, open(part, "wb") as f:
             row["info"] = "Receiving data..."
             batch, flushed, want = bytearray(), time.monotonic(), CHUNK
@@ -1073,7 +1138,7 @@ class Download:
         """The first and last 4 KB of the file at url, to tell two same-size files apart."""
         out = b""
         for a, b in ((0, min(self.size, 4096) - 1), (max(0, self.size - 4096), self.size - 1)):
-            req = urllib.request.Request(url, headers={**self.headers, "Range": f"bytes={a}-{b}"})
+            req = urllib.request.Request(url, headers={**self._send(url), "Range": f"bytes={a}-{b}"})
             with urllib.request.urlopen(req, timeout=15) as r:
                 if r.status != 206:
                     raise IOError("no range support")
@@ -1092,7 +1157,7 @@ class Download:
 
         def check(m):
             try:
-                final, _, size, ranged = probe(m, self.headers)
+                final, _, size, ranged = probe(m, self._send(m))
                 if ranged and size == self.size and (reference is None or self._sample(final) == reference):
                     good[m] = final
             except Exception:
@@ -1374,7 +1439,7 @@ class Download:
                 url = srcs[(k + fails) % len(srcs)]  # mirrors: connection 1 on server A, 2 on server B ...
                 host = urllib.parse.urlparse(url).hostname if len(sources) > 1 else None
                 row["info"], row["via"], row["restart"] = "Connecting...", " · ".join(x for x in (host, ip) if x) or None, False
-                headers = {**self.headers, "Range": f"bytes={seg[0]}-{end}"}
+                headers = {**self._send(url), "Range": f"bytes={seg[0]}-{end}"}
                 with self._range_response(url, ip, headers) as r, open(part, "r+b") as f:
                     if r.status != 206:
                         raise IOError("server stopped accepting ranges")
@@ -1616,7 +1681,8 @@ class Video(Download):
         parts = []
         for f in fmts:
             d = Download(f["url"], self.folder, f.get("http_headers"), conns=self.conns)
-            d.dest = out if len(fmts) == 1 else f"{out}.f{f['format_id']}.{f['ext']}"
+            # format_id and ext come from the page (a DASH manifest can name them "\\..\\..\\x.bat"): cleaned, so the part stays beside out
+            d.dest = out if len(fmts) == 1 else f"{out}.f{clean(str(f['format_id'])) or 'x'}.{clean(str(f['ext'])) or 'bin'}"
             d.stop = self.stop  # one pause button for both streams
             d.range_cap = (f.get("downloader_options") or {}).get("http_chunk_size")
             d.multilink = False  # YouTube stream URLs carry the requesting IP; another link gets 403
@@ -1792,8 +1858,9 @@ def install_webview2():
         d.run()
         if d.status != "done":
             raise IOError(d.error or "download failed")
-        if FROZEN and signature_status(d.dest) != "Valid":
-            raise IOError("the WebView2 installer isn't validly signed, not running it")
+        who = file_identity(d.dest) if FROZEN else None
+        if who and (who["status"] != "Valid" or "O=Microsoft Corporation" not in who["signer"]):
+            raise IOError("the WebView2 installer isn't signed by Microsoft, not running it")
         subprocess.run([d.dest, "/silent", "/install"], timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except Exception as e:
         print("webview2 install failed:", e)
@@ -1817,7 +1884,7 @@ def install_tools():
             continue
         if shutil.which("winget"):
             try:
-                subprocess.run(["winget", "install", "--id", WINGET_IDS[name], "-e", "--silent", "--accept-source-agreements",
+                subprocess.run([shutil.which("winget"), "install", "--id", WINGET_IDS[name], "-e", "--silent", "--accept-source-agreements",
                                 "--accept-package-agreements"], timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except (OSError, subprocess.TimeoutExpired) as e:
                 print("winget", name, e)
@@ -1868,13 +1935,9 @@ def refresh_trackers():
         print("tracker list:", e)
 
 
-def is_private(torrent_path):
+def is_private(torrent):
     """A private torrent (its tracker's members only) must not be announced to public trackers."""
-    try:
-        with open(torrent_path, "rb") as f:
-            return b"7:privatei1e" in f.read(5_000_000)
-    except OSError:
-        return True  # can't tell: stay on the safe side
+    return b"7:privatei1e" in torrent
 
 
 def start_aria2():
@@ -1916,6 +1979,22 @@ def start_aria2():
         raise IOError("aria2c did not start")
 
 
+def direct_child(folder, path):
+    """[path] is a file or folder right inside [folder]: not elsewhere, and not [folder] itself."""
+    folder, path = os.path.normcase(os.path.abspath(folder)), os.path.normcase(os.path.abspath(path))
+    return path != folder and os.path.dirname(path) == folder
+
+
+def torrent_bytes(url, headers):
+    """A .torrent behind a link, fetched by FastDL itself: the certificate is checked, and the browser's cookies stay with
+    their site (aria2 would send them along to wherever the link redirects)."""
+    with urllib.request.urlopen(urllib.request.Request(url, headers={**UA, **headers}), timeout=30) as r:
+        data = r.read(MAX_BODY + 1)
+    if len(data) > MAX_BODY or not data.startswith(b"d"):
+        raise IOError("The link didn't give a .torrent file. Open its page in your browser and download it again.")
+    return data
+
+
 class Torrent(Download):
     """Magnet links and .torrent files via aria2. A torrent with several files waits until you pick
     which ones you want (Files tab in its window); the choice can be changed later."""
@@ -1937,9 +2016,21 @@ class Torrent(Download):
         self.chosen.set()
 
     def _read_files(self):
-        self.files = [{"index": int(f["index"]), "size": int(f["length"]), "done": int(f["completedLength"]),
-                       "path": os.path.relpath(f["path"], self.folder) if f.get("path") else f"file {f['index']}"}
-                      for f in aria2("getFiles", self.gid)]
+        found = aria2("getFiles", self.gid)
+        # Where aria2 really writes: the torrent's own name is its author's to choose ("..\\..", "C:\\x", "\\\\server\\share"),
+        # and Remove with files deletes what dest names.
+        root = os.path.abspath(self.folder)
+        rel = [os.path.relpath(os.path.abspath(f["path"]), root) if f.get("path") and
+               os.path.splitdrive(os.path.abspath(f["path"]))[0].lower() == os.path.splitdrive(root)[0].lower() else ".." for f in found]
+        if any(p.split(os.sep)[0] in ("..", ".") for p in rel):
+            aria2("forceRemove", self.gid)
+            self.gid = None
+            raise IOError("This torrent wants to write outside your download folder, so FastDL refused it.")
+        self.files = [{"index": int(f["index"]), "size": int(f["length"]), "done": int(f["completedLength"]), "path": p}
+                      for f, p in zip(found, rel)]
+        if rel:
+            self.name = rel[0].split(os.sep)[0]
+            self.dest = os.path.join(self.folder, self.name)
 
     def _start_files(self):
         """The torrent's info is in, its download is paused: ask which files (if several), then go."""
@@ -1983,14 +2074,18 @@ class Torrent(Download):
             opts = {"dir": self.folder, "pause-metadata": "true", "bt-remove-unselected-file": "true"}
             if self.selected:
                 opts["select-file"] = ",".join(map(str, self.selected))
-            if not os.path.isfile(self.url) or not is_private(self.url):  # magnet, or a public .torrent: add public trackers
-                opts["bt-tracker"] = ",".join(trackers())
+            data = None
             if os.path.isfile(self.url):  # a .torrent file picked from disk (saved under TORRENT_DIR)
                 with open(self.url, "rb") as f:
-                    self.gid = aria2("addTorrent", base64.b64encode(f.read()).decode(), [], {**opts, "pause": "true"})
+                    data = f.read()
+            elif self.url.startswith(("http://", "https://")):
+                data = torrent_bytes(self.url, self.given)
+            if data is None or not is_private(data):  # magnet, or a public .torrent: add public trackers
+                opts["bt-tracker"] = ",".join(trackers())
+            if data is not None:
+                self.gid = aria2("addTorrent", base64.b64encode(data).decode(), [], {**opts, "pause": "true"})
             else:
-                hdr = [f"{k}: {v}" for k, v in self.given.items() if k in ("Cookie", "Referer")]
-                self.gid = aria2("addUri", [self.url], {**opts, "header": hdr})
+                self.gid = aria2("addUri", [self.url], opts)
         while True:
             s = aria2("tellStatus", self.gid)
             if s.get("followedBy"):  # magnet finished fetching metadata, the real download is a new gid
@@ -2017,9 +2112,6 @@ class Torrent(Download):
             self.phase = "" if self.size else "Fetching torrent info from peers..."
             self.workers = [{"n": 1, "got": self.done, "via": None,
                              "info": f"BitTorrent: {self.active} peers, {s.get('numSeeders', 0)} seeders"}]
-            name = s.get("bittorrent", {}).get("info", {}).get("name")
-            if name:
-                self.name, self.dest = name, os.path.join(self.folder, name)
             if s["status"] == "complete":
                 # aria2 reports 0 bytes per file once a torrent has stopped: it said complete, so the chosen ones are
                 self.files = [{**f, "done": f["size"] if f["index"] in (self.selected or ()) else f["done"]} for f in self.files]
@@ -2080,7 +2172,7 @@ def make(url, folder=None, headers=None, kind=None, streams=(), title=None):
             return Video(url, folder, headers)
         s = streams[0]  # extension sends manifests first, then the playing/biggest file
         if is_video_site(s.get("url", "")):
-            return Video(s["url"], folder, headers, title=title)
+            return Video(s["url"], folder, headers_for(headers, url, s["url"]), title=title)
         hdr = _stream_headers(headers, s)
         return (Video if s["manifest"] else Download)(s["url"], folder, hdr, title=title)
     if kind == "torrent" or url.startswith("magnet:") or urllib.parse.urlparse(url).path.lower().endswith(".torrent"):
@@ -2211,7 +2303,8 @@ def _formats(url, headers=None, streams=(), title=None):
         if embed:
             try:
                 import yt_dlp
-                with yt_dlp.YoutubeDL(ytdlp_opts({"quiet": True, "noplaylist": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": headers or {}}, headers)) as ydl:
+                hdr = headers_for(headers, url, embed["url"])  # another site's player: the page's cookies aren't its business
+                with yt_dlp.YoutubeDL(ytdlp_opts({"quiet": True, "noplaylist": True, "socket_timeout": 8, "retries": 0, "extractor_retries": 0, "http_headers": hdr}, hdr)) as ydl:
                     info = extract_keeping(ydl, embed["url"])
                 result["title"] = info.get("title") or result["title"]
                 result["items"] = quality_items(info, probe_sizes=True) + subtitle_items(info)
@@ -2289,7 +2382,7 @@ def browse(start):
           "$f.Description = 'Save to'; $f.SelectedPath = $env:FASTDL_START;"
           "if ($f.ShowDialog($top) -eq 'OK') { [Console]::Out.Write($f.SelectedPath) }")
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, text=True,
+        r = subprocess.run([POWERSHELL, "-NoProfile", "-STA", "-Command", ps], capture_output=True, text=True,
                            encoding="utf-8", timeout=600, env={**os.environ, "FASTDL_START": start},
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired):
@@ -2363,7 +2456,7 @@ def save_torrent(data_b64, name):
         f.write(data)
     return path
 SAVED = ("id", "url", "folder", "given", "title", "dest", "name", "size", "done", "status", "error", "added", "conns", "format", "desc",
-         "limit", "on_done", "mirrors", "scheduled", "category", "selected", "expired", "post", "checksum", "verified", "source")
+         "limit", "on_done", "mirrors", "scheduled", "category", "selected", "expired", "post", "checksum", "verified", "source", "files")
 BUILTIN_CATS = ("Video", "Music", "Documents", "Compressed", "Programs", "Other")
 CAT_EXT = {
     "Video": ("mp4", "mkv", "webm", "avi", "mov", "flv", "m4v", "wmv", "3gp", "ts", "vtt", "srt", "ttml"),
@@ -2460,10 +2553,10 @@ def crossed(hhmm, days, t0, t1):
 def power(action):
     """Put Windows to sleep or shut it down. Shutdown waits 60 s: Windows shows a warning and FastDL a Cancel button."""
     if action == "shutdown":
-        subprocess.run(["shutdown", "/s", "/t", "60", "/c", "FastDL: downloads finished, shutting down in 60 seconds."])
+        subprocess.run([os.path.join(SYSTEM32, "shutdown.exe"), "/s", "/t", "60", "/c", "FastDL: downloads finished, shutting down in 60 seconds."])
     elif action == "sleep":
         # ponytail: Windows hibernates instead when hibernation is switched on; fine for "PC off when done"
-        subprocess.run(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
+        subprocess.run([os.path.join(SYSTEM32, "rundll32.exe"), "powrprof.dll,SetSuspendState", "0,1,0"])
 
 
 class Manager:
@@ -2531,8 +2624,10 @@ class Manager:
                     d.error = friendly_error(IOError(d.error))  # lists saved before plain-language errors
                 if d.status in ("downloading", "queued"):
                     d.status = "queued"  # was running when the app closed: carry on (resume files are on disk)
-                elif d.status == "done" and d.dest and os.path.isfile(d.dest):
+                elif d.status == "done" and d.dest and not isinstance(d, Torrent) and os.path.isfile(d.dest):
                     d.size = d.done = os.path.getsize(d.dest)  # trust the finished file over the last progress tick
+                if isinstance(d, Torrent) and d.dest and not direct_child(d.folder, d.dest):
+                    d.dest = None  # saved by a version that believed the torrent's own name
                 self.items[d.id] = d
             self.dirty = True
         self.kick()
@@ -2578,6 +2673,12 @@ class Manager:
             d.run()
             self.dirty = True
             if d.status == "done":
+                if isinstance(d, Torrent):  # its own files: the folder can hold others too
+                    for f in d.files or ():
+                        if os.path.isfile(p := os.path.join(d.folder, f["path"])):
+                            mark_from_internet(p)
+                else:
+                    mark_from_internet(d.dest, d.url)
                 verify(d)
                 if options()["scan_done"] and not defender_scan(d.dest):
                     # never "open when done" a flagged file; Defender has quarantined it already
@@ -2614,6 +2715,7 @@ class Manager:
                             res = fastdl_tools.extract_archive(
                                 d.dest, password=getattr(d, "extract_password", None), delete_after=bool(del_arc),
                             )
+                            mark_from_internet(res["folder"], d.url)
                             d.extracted_to = res["folder"]
                             d.extract_error = None
                             d.phase = f"Extracted {res['files']} file{'s' if res['files'] != 1 else ''}"
@@ -2662,7 +2764,7 @@ class Manager:
     def cancel_power(self):
         self.power_pending = None
         if self.power_note:
-            subprocess.run(["shutdown", "/a"])  # abort the 60-second shutdown
+            subprocess.run([os.path.join(SYSTEM32, "shutdown.exe"), "/a"])  # abort the 60-second shutdown
             self.power_note = ""
 
     def options(self, d, limit=None, on_done=None, scheduled=None):
@@ -2688,7 +2790,7 @@ class Manager:
         ext = os.path.splitext(name)[1].lower()
         for d in waiting:
             if size and d.size == size and os.path.splitext(d.name or "")[1].lower() == ext:
-                d.url, d.given = url, {**d.given, **headers}
+                d.url, d.given = url, {**headers_for(d.given, d.url, url), **headers}
                 d.headers, d.expired, d.error = {**UA, **d.given}, False, None
                 self.dirty = True
                 self.resume(d)
@@ -2748,13 +2850,24 @@ class Manager:
         # the file, its resume data (.fdpart .fdl), a video's stream parts (.f399.mp4 ...) and aria2's .aria2;
         # only names built from this download's own file name, nothing else in the folder
         paths = [d.dest, d.dest + ".aria2", *glob.glob(glob.escape(d.dest) + ".f*")]
+        folders = []
+        if isinstance(d, Torrent):
+            # Only the torrent's own files, then the folders that leaves empty. A torrent called "Video" shares its folder
+            # with everything else in Downloads\\Video: deleting the folder would take the user's other files along.
+            if not direct_child(d.folder, d.dest):
+                return
+            root = os.path.abspath(d.folder)
+            own = [os.path.abspath(os.path.join(root, f["path"])) for f in d.files or ()]
+            own = [p for p in own if p.startswith(os.path.join(root, ""))]
+            paths = [*own, d.dest + ".aria2", *([d.dest] if os.path.isfile(d.dest) else [])]
+            for p in own:
+                while (p := os.path.dirname(p)) != root:
+                    folders.append(p)
         for p in paths:
             err = None
             for _ in range(10):
                 try:
-                    if os.path.isdir(p):  # a multi-file torrent is a folder
-                        shutil.rmtree(p)
-                    elif os.path.exists(p):
+                    if os.path.isfile(p):
                         os.remove(p)
                     err = None
                     break
@@ -2766,6 +2879,11 @@ class Manager:
                     time.sleep(0.1)
             if err and os.path.exists(p):
                 print("could not delete", p, err)
+        for p in sorted(set(folders), key=len, reverse=True):
+            try:
+                os.rmdir(p)  # refuses a folder that still holds something
+            except OSError:
+                pass
 
     def folder(self, d):
         if d.dest and hasattr(os, "startfile"):
@@ -2885,7 +3003,7 @@ def make_shortcuts():
           "foreach ($dir in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')) {"
           " $l = $s.CreateShortcut((Join-Path $dir 'FastDL.lnk')); $l.TargetPath = $env:FASTDL_EXE;"
           " $l.WorkingDirectory = Split-Path $env:FASTDL_EXE; $l.Description = 'FastDL download manager'; $l.Save() }")
-    subprocess.run(["powershell", "-NoProfile", "-Command", ps], env={**os.environ, "FASTDL_EXE": sys.executable},
+    subprocess.run([POWERSHELL, "-NoProfile", "-Command", ps], env={**os.environ, "FASTDL_EXE": sys.executable},
                    capture_output=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
@@ -2924,7 +3042,7 @@ def register_launcher():
     os.makedirs(HOME, exist_ok=True)
     encoded = base64.b64encode(ps.encode("utf-16-le")).decode()  # no quoting can break, spaces in paths are fine
     with open(bat, "w") as f:
-        f.write(f"@echo off\npowershell -NoProfile -WindowStyle Hidden -EncodedCommand {encoded} 2>nul\n")  # stdout is the reply
+        f.write(f"@echo off\n\"{POWERSHELL}\" -NoProfile -WindowStyle Hidden -EncodedCommand {encoded} 2>nul\n")  # stdout is the reply
     with open(manifest, "w") as f:
         json.dump({"name": NATIVE_HOST, "description": "Starts FastDL", "path": bat, "type": "stdio",
                    "allowed_origins": [f"chrome-extension://{i}/" for i in EXTENSION_IDS]}, f, indent=2)
@@ -2944,6 +3062,12 @@ def version_tuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4])
 
 
+def same_version(a, b):
+    """1.19 and 1.19.0.0 are the same."""
+    a, b = version_tuple(a), version_tuple(b)
+    return a + (0,) * (4 - len(a)) == b + (0,) * (4 - len(b))
+
+
 def check_update():
     """Read latest.json from the update address; remember it if it's newer than this FastDL."""
     url = settings().get("update_url") or UPDATE_URL
@@ -2951,7 +3075,7 @@ def check_update():
         return None
     with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
         info = json.load(r)
-    if version_tuple(info.get("version")) > version_tuple(APP_VERSION) and str(info.get("url", "")).startswith("https://") \
+    if re.fullmatch(r"\d+(\.\d+){1,3}", str(info.get("version"))) and version_tuple(info["version"]) > version_tuple(APP_VERSION) and str(info.get("url", "")).startswith("https://") \
             and re.fullmatch(r"[0-9a-f]{64}", str(info.get("sha256", "")).lower()):
         if not UPDATE or version_tuple(info["version"]) > version_tuple(UPDATE.get("version")):
             UPDATE.clear()
@@ -3078,7 +3202,7 @@ def update_tools():
                 fetch_tool(name, replace=True)  # records the new checksum
                 done[name] = "updated"
         elif "winget" in path.lower() and shutil.which("winget"):
-            r = subprocess.run(["winget", "upgrade", "--id", winget_id, "-e", "--silent", "--accept-source-agreements",
+            r = subprocess.run([shutil.which("winget"), "upgrade", "--id", winget_id, "-e", "--silent", "--accept-source-agreements",
                                 "--accept-package-agreements", "--disable-interactivity"], capture_output=True, text=True,
                                encoding="utf-8", errors="replace", timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             done[name] = "updated" if r.returncode == 0 else "up to date or not upgradable"
@@ -3107,8 +3231,8 @@ def update_checker():
 
 
 def install_update():
-    """Download the new installer, check it's exactly the published file (SHA-256; and, if FastDL itself is
-    signed, the same signature), run it silently and step aside. The installer closes FastDL and restarts it."""
+    """Download the new installer, check it (update_problem), run it silently and step aside. The installer closes
+    FastDL and restarts it."""
     import hashlib
     UPDATE["state"], UPDATE["error"] = "Downloading the update...", ""
     folder = os.path.join(HOME, "updates")
@@ -3134,9 +3258,10 @@ def install_update():
         os.remove(path)
         UPDATE["state"], UPDATE["error"] = "", "The download didn't match the published file, so it was not installed."
         return
-    if signature_status(sys.executable) == "Valid" and signature_status(path) != "Valid":
-        os.remove(path)  # a signed FastDL only accepts a signed update
-        UPDATE["state"], UPDATE["error"] = "", "The update isn't signed, so it was not installed."
+    problem = update_problem(path, UPDATE["version"])
+    if problem:
+        os.remove(path)
+        UPDATE["state"], UPDATE["error"] = "", problem + " It was not installed."
         return
     UPDATE["state"] = "Installing... FastDL will restart."
     M.save()
@@ -3146,14 +3271,41 @@ def install_update():
     quit_app()  # free FastDL's files; the installer starts the new version when it's done
 
 
+def update_problem(path, version):
+    """Why this installer must not run, or None. Its SHA-256 only proves it is the file latest.json names, and both come
+    from the same place. So: it must be the version announced (no older one passed off as new), and once a signed FastDL
+    or a signed update has been seen, only the same publisher's signature will do, from then on."""
+    if os.name != "nt" or not FROZEN:
+        return None
+    new = file_identity(path)
+    if not same_version(new["version"], version):
+        return f"The update says it is version {version}, but the file is {new['version'] or 'something else'}."
+    own = file_identity(sys.executable)
+    publisher = own["signer"] if own["status"] == "Valid" else settings().get("update_signer")
+    if publisher and (new["status"] != "Valid" or new["signer"] != publisher):
+        return "The update isn't signed by FastDL's publisher."
+    if new["status"] == "Valid" and new["signer"]:
+        settings(update_signer=new["signer"])
+    return None
+
+
+def file_identity(path):
+    """{"status": Windows' verdict on the signature (Valid, NotSigned ...), "signer": who signed it, "version": the file's own}."""
+    ps = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; $s = Get-AuthenticodeSignature -LiteralPath $env:F; "
+          "$v = [Diagnostics.FileVersionInfo]::GetVersionInfo($env:F); "
+          "@{status = [string]$s.Status; signer = [string]$s.SignerCertificate.Subject; "
+          "version = \"$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)\"} | ConvertTo-Json -Compress")
+    try:
+        r = subprocess.run([POWERSHELL, "-NoProfile", "-Command", ps], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "F": path},
+                           timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {"status": "UnknownError", "signer": "", "version": ""}
+
+
 def signature_status(path):
     """Windows' verdict on a file's code signature: Valid, NotSigned, UnknownError ..."""
-    if os.name != "nt" or not FROZEN:
-        return "NotSigned"
-    r = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-AuthenticodeSignature -LiteralPath $env:F).Status"],
-                       capture_output=True, text=True, env={**os.environ, "F": path}, timeout=60,
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    return r.stdout.strip() or "UnknownError"
+    return file_identity(path)["status"] if os.name == "nt" and FROZEN else "NotSigned"
 
 
 WINDOW = None   # the app window, once open
@@ -3507,6 +3659,7 @@ def extract_download_archive(did, password=None, delete_after=False):
     if not d or d.status != "done" or not d.dest or not os.path.isfile(d.dest):
         raise ValueError("Finished archive file not found on disk.")
     res = fastdl_tools.extract_archive(d.dest, password=password, delete_after=bool(delete_after))
+    mark_from_internet(res["folder"], d.url)
     d.extracted_to = res["folder"]
     d.extract_error = None
     d.phase = f"Extracted {res['files']} file{'s' if res['files'] != 1 else ''}"
@@ -3627,19 +3780,26 @@ if __name__ == "__main__":
     elif args:
         cli(args[0], args[1] if len(args) > 1 else ".")
     else:
+        os.makedirs(HOME, exist_ok=True)
+        os.chdir(HOME)  # Windows looks for programs in the current folder too: never one that downloads land in
         url = f"http://127.0.0.1:{PORT}"
         try:  # take the port: it's ours, or FastDL is already running. Never a 2nd copy.
             # (it used to *ask* the port first; on Windows a refused connection takes ~2 s, every single start)
             srv = Server(("127.0.0.1", PORT), API)
         except OSError:  # already running: show its window (starting with Windows: just leave it be)
-            if not tray_start:
+            if not fastdl_answers():  # some other program, perhaps another Windows user's: it must not get the key
+                print(f"port {PORT} is used by another program")
+                if os.name == "nt":
+                    import ctypes
+                    ctypes.windll.user32.MessageBoxW(None, f"FastDL can't start: another program is using its port ({PORT}).\n\n"
+                                                     "If someone else is signed in to this PC, their FastDL may be running: "
+                                                     "they need to quit it first. Or restart the PC.", "FastDL", 0x30)
+            elif not tray_start:
                 if os.name == "nt":  # we were just launched by the user: let the running copy take the foreground
                     import ctypes
                     ctypes.windll.user32.AllowSetForegroundWindow(-1)
                 try:
-                    urllib.request.urlopen(urllib.request.Request(url + "/api/show", b"{}", {"X-FastDL": TOKEN}), timeout=5)
-                except urllib.error.HTTPError:  # an older FastDL without /api/show
-                    webbrowser.open(app_url())
+                    DIRECT.open(urllib.request.Request(url + "/api/show", b"{}", {"X-FastDL": TOKEN}), timeout=5)
                 except OSError:
                     pass
             sys.exit()

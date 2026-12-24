@@ -28,6 +28,7 @@ class FakeSupabase(BaseHTTPRequestHandler):
     refreshes = 0
     reject_access = False
     deleted = 0
+    no_user_answer = False
     plan_reply = {"plan": "free", "plan_until": None}
 
     def log_message(self, *a):
@@ -87,6 +88,11 @@ class FakeSupabase(BaseHTTPRequestHandler):
             return self.reply(204)
         self.reply(404, {})
 
+    def do_GET(self):  # /auth/v1/user: which 2FA the account has
+        if FakeSupabase.no_user_answer:
+            return self.reply(500, {"message": "try later"})
+        self.reply(200, {"factors": []})
+
 
 class AccountTests(unittest.TestCase):
     @classmethod
@@ -108,7 +114,7 @@ class AccountTests(unittest.TestCase):
             x.start()
             self.addCleanup(x.stop)
         FakeSupabase.answer, FakeSupabase.checkins, FakeSupabase.refresh = "active", [], {}
-        FakeSupabase.deleted = 0
+        FakeSupabase.deleted, FakeSupabase.no_user_answer = 0, False
         FakeSupabase.blocked, FakeSupabase.agents = False, []
         FakeSupabase.logouts, FakeSupabase.refreshes, FakeSupabase.reject_access = [], 0, False
         FakeSupabase.plan_reply = {"plan": "free", "plan_until": None}
@@ -151,7 +157,32 @@ class AccountTests(unittest.TestCase):
         FakeSupabase.challenge = "someone-elses-challenge"
         self.assertIn("didn't complete", self.a.finish("good-code"))
         self.assertFalse(self.a.allowed())
-        self.assertIn("expired", self.a.finish("good-code"), "one attempt per sign-in")
+
+    def test_a_made_up_code_does_not_cancel_the_real_sign_in(self):
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.a.sign_in_url()).query)
+        FakeSupabase.challenge = q["code_challenge"][0]
+        self.assertIn("didn't complete", self.a.finish("junk"))  # any web page can open /auth/callback?code=junk
+        self.assertIsNone(self.a.finish("good-code"))
+        self.assertIn("expired", self.a.finish("good-code"), "a code that worked uses the sign-in up")
+
+    def test_google_answer_must_carry_this_sign_ins_state(self):
+        with patch.object(self.a, "_google_broker_client_id", return_value="client"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.a.sign_in_url()).query)
+        with patch.object(self.a, "_call", side_effect=AssertionError("nothing may be sent")):
+            for wrong in ("", "forged", "\u00e9"):
+                self.assertIn("isn't the sign-in", self.a.finish("code", wrong))
+        got = {"access_token": "access-x", "refresh_token": "r"}
+        with patch.object(self.a, "_call", side_effect=lambda path, *a, **k: got if path == "/auth/google-exchange" else
+                          {"factors": []} if path == "/auth/v1/user" else "active"):
+            self.assertIsNone(self.a.finish("code", q["state"][0]))
+        self.assertTrue(self.a.allowed())
+
+    def test_no_answer_about_2fa_is_not_no_2fa(self):
+        FakeSupabase.no_user_answer = True
+        self.assertIn("didn't answer", self.sign_in())
+        self.assertFalse(self.a.allowed())
+        self.a.check()
+        self.assertFalse(self.a.allowed(), "and a later check-in must not let it in either")
 
     def test_a_wrong_passkey_state_does_not_cancel_the_real_request(self):
         import time
