@@ -726,6 +726,9 @@ def free_name(path):
     raise IOError("no free filename")
 
 
+RENEW_PROGRESS = 1 << 20  # bytes a renewed link must bring before the count of failed renewals starts over
+
+
 class _Reconnect(Exception):
     """A worker is told to drop its connection and reconnect (see Download._replace_slow); not an error."""
 
@@ -737,6 +740,10 @@ class Download:
     checksum = ""    # MD5 / SHA-1 / SHA-256 / SHA-512 the site lists for the file: checked once it's finished
     verified = None  # True = matches, False = doesn't, None = not checked (yet)
     validator = ""   # the server's ETag / Last-Modified for the file, saved with the resume data
+    source = ""      # the address that redirected the browser to url: asked again, it gives a newly signed link
+    is_stream = False  # one stream (video or audio) of a Video
+    error_code = None  # 403 when the last error was a refused / expired link
+    RENEW_WAITS = (0, 5, 20)  # seconds before each try for a working link; a temporary refusal needs a moment
     SLOW_SCALE = 1.0  # time scale of _replace_slow's limits (tests use less)
 
     @property
@@ -836,18 +843,29 @@ class Download:
 
     def run(self):
         self.status, self.error, self.errors, self.expired = "downloading", None, [], False
-        for attempt in range(2):
+        tries, mark = 0, None  # renewals in a row that brought nothing, and where the last useful one started
+        while True:
             try:
                 self._run()
                 self.status = "paused" if self.stop.is_set() else "done"
                 break
             except Exception as e:
-                if attempt == 0 and link_expired(e) and not self.stop.is_set() and self._refresh_link():
-                    # fresh link for the same file: carry on where it stopped. The errors were about the old link: left in
-                    # the list they made the retry start no connection at all and fail again with the same error
-                    self.errors, self.conns, self._throttled = [], self.max_conns or self.conns, 0
-                    continue
-                self.status, self.error = "error", friendly_error(e)
+                if link_expired(e) and not self.stop.is_set():
+                    if mark is None or self.done - mark >= RENEW_PROGRESS:  # a long download can outlive many links
+                        mark, tries = self.done, 0
+                    tries = self._refresh_link(tries)
+                    if tries:
+                        # carry on where it stopped. The errors were about the old link: left in the list they made
+                        # the retry start no connection at all and fail again with the same error
+                        self.errors, self.conns, self._throttled = [], self.max_conns or self.conns, 0
+                        self.bad_sources.clear()
+                        if tries > 1:  # the link works but is refused under load: too many connections for this server
+                            self.conns = max(1, self.conns // 2)
+                        continue
+                    if self.stop.is_set():
+                        self.status = "paused"
+                        break
+                self.status, self.error, self.error_code = "error", friendly_error(e), 403 if link_expired(e) else None
                 if link_expired(e) and type(self) is Download and not self.post:  # a refused form isn't an old link
                     self.expired = True
                     self.error = ("The link expired. Open its page in your browser and download it again: "
@@ -856,17 +874,43 @@ class Download:
         self.phase, self.active = "", 0
         self._close_pool()
 
-    def _refresh_link(self):
-        """Link expired: ask the page for a fresh link to the *same* file, recognised by its size. A video site
-        (yt-dlp knows ~1800, e.g. OK.ru) through yt-dlp; any other page by reading its links again (download links with
-        a token in the address change on every visit). Videos (Video class) already re-read their page by themselves."""
-        if type(self) is not Download or self.post or not self.page or not self.size:
-            return False
-        self.phase = "Link expired: getting a fresh one from the page..."
+    def _refresh_link(self, tries=0):
+        """The link was refused (403/410): get a working one to the *same* file, recognised by its size. Often the refusal
+        was temporary, so the same link is asked again, then the address that led to it (it redirects to a newly signed
+        link). Else its page: a video site (yt-dlp knows ~1800, e.g. OK.ru) through yt-dlp, any other page by reading its
+        links again (links with a token in the address change on every visit). Returns the number of tries used up to now,
+        0 = no working link. A video's streams leave the page to Video, which looks both up again."""
+        if type(self) is not Download or self.post or not self.size:
+            return 0
         try:
-            return self._fresh_from_video_site() if is_video_site(self.page) else self._fresh_from_page()
+            for n in range(tries, len(self.RENEW_WAITS)):
+                self.phase = "Link refused by the server: trying again shortly..." if n else "Link expired: getting a fresh one..."
+                if self.stop.wait(self.RENEW_WAITS[n]):
+                    return 0
+                if self._ask_again() or (n == tries and self.page and not self.is_stream and (
+                        self._fresh_from_video_site() if is_video_site(self.page) else self._fresh_from_page())):
+                    return n + 1
+            return 0
         finally:
             self.phase = ""
+
+    def _headers_for(self, url):
+        """The browser's headers, without its cookies when url is another site: those belong to self.url's site."""
+        same = site_of(url) == site_of(self.url)
+        return {k: v for k, v in self.given.items() if same or k.lower() not in ("cookie", "authorization")}
+
+    def _ask_again(self):
+        for url in dict.fromkeys(u for u in (self.url, self.source) if u):
+            try:
+                final, _, size, _ = probe(url, {**UA, **self._headers_for(url)})
+            except Exception:
+                continue
+            if size == self.size:
+                if url != self.url:
+                    self.given = self._headers_for(final)
+                    self.url, self.headers = final, {**UA, **self.given}
+                return True
+        return False
 
     def _fresh_from_page(self):
         try:
@@ -1132,7 +1176,7 @@ class Download:
         if self.stop.is_set():
             return
         if self.errors:
-            raise self.errors[0]
+            raise next((e for e in self.errors if link_expired(e)), self.errors[0])
         if self.done != size:
             raise IOError(f"incomplete: {self.done} of {size} bytes")
 
@@ -1502,19 +1546,25 @@ class Video(Download):
             "quiet": True, "noprogress": True,
         }
         self.active, self.ranged = 1, True
+        first, tries, mark = True, 0, None
         try:
-            for attempt in range(2):
+            while True:
+                fetching = False
                 try:
                     with yt_dlp.YoutubeDL(opts) as ydl:
                         self.phase = "Finding video streams..."
-                        raw = recall_extraction(self.url) if attempt == 0 else None  # the quality menu just did this work
+                        raw = recall_extraction(self.url) if first else None  # the quality menu just did this work
                         if raw is not None:
                             getattr(ydl, "_apply_header_cookies", lambda u: None)(self.url)  # what extract_info does first
                             info = ydl.process_ie_result(raw, download=False)
                         else:
                             info = ydl.extract_info(self.url, download=False)
-                        self.phase = ""
+                        self.phase, fetching = "", True
                         fmts = info.get("requested_formats") or [info]
+                        ids = [str(f.get("format_id") or "") for f in fmts]
+                        if first and all(re.fullmatch(r"[\w-]+", i) for i in ids):  # after a renewal: the same streams, so their parts continue
+                            opts["format"] = "+".join(f"b*[format_id={i}]" for i in ids) + "/" + opts["format"]
+                        first = False
                         if info.get("_type") in ("playlist", "multi_video") or any(f.get("protocol") not in ("http", "https") for f in fmts):
                             self.phase = "Downloading with yt-dlp (stream in pieces)"
                             output = None if info.get("_type") in ("playlist", "multi_video") else ydl.prepare_filename(info)
@@ -1536,14 +1586,20 @@ class Video(Download):
                         print("browser cookie database locked, retrying without cookiesfrombrowser:", e)
                         opts = {k: v for k, v in opts.items() if k != "cookiesfrombrowser"}
                         continue
-                    if isinstance(e, IOError):
-                        # YouTube now and then refuses a fresh stream link (403); new links usually work.
-                        # The parts already downloaded are kept and resumed.
-                        INFO_CACHE.pop(self.url, None)  # the kept links may be the stale ones: look the video up again
-                        if attempt or "403" not in str(e) or self.stop.is_set():
-                            raise
-                    else:
+                    # The stream links ran out (they are signed for a limited time), or YouTube refused a fresh one: look the
+                    # video up again for new links. The parts already downloaded are kept and resumed, as often as it
+                    # takes while each round brings something.
+                    INFO_CACHE.pop(self.url, None)  # the kept links may be the stale ones
+                    if not (fetching and link_expired(e)) or self.stop.is_set():
                         raise
+                    if mark is None or self.done - mark >= RENEW_PROGRESS:
+                        mark, tries = self.done, 0
+                    tries += 1
+                    if tries > 3:
+                        raise
+                    first, self.phase = False, "Link expired: getting a fresh one..."
+                    if self.stop.wait(self.RENEW_WAITS[tries - 1]):
+                        return
             if not self.stop.is_set() and self.dest and os.path.isfile(self.dest):
                 self.size = self.done = os.path.getsize(self.dest)  # the last progress tick can lag the finish
                 self._cleanup_work_folder()
@@ -1564,10 +1620,14 @@ class Video(Download):
             d.stop = self.stop  # one pause button for both streams
             d.range_cap = (f.get("downloader_options") or {}).get("http_chunk_size")
             d.multilink = False  # YouTube stream URLs carry the requesting IP; another link gets 403
+            d.is_stream, d.RENEW_WAITS = True, (0,)  # expired: _run looks the video up again
+            if len(fmts) > 1 and os.path.isfile(d.dest):  # finished before the other stream's link expired
+                d.status, d.size = "done", os.path.getsize(d.dest)
+                d.done = d.size
             d.limiter = self     # video + audio share this download's speed limit
             parts.append(d)
         self.parts = parts
-        threads = [threading.Thread(target=d.run, daemon=True) for d in parts]
+        threads = [threading.Thread(target=d.run, daemon=True) for d in parts if d.status != "done"]
         for t in threads:
             t.start()
         while any(t.is_alive() for t in threads):
@@ -1581,7 +1641,10 @@ class Video(Download):
             return
         bad = [d for d in parts if d.status != "done"]
         if bad:
-            raise IOError(bad[0].error or "stream download failed")
+            worst = next((d for d in bad if not d.error_code), bad[0])  # a full disk isn't cured by new links
+            err = IOError(worst.error or "stream download failed")
+            err.code = worst.error_code
+            raise err
         if len(parts) > 1:
             self.phase = "Joining video and audio..."  # takes a few seconds; no bytes move, speed shows 0
             inputs = [a for d in parts for a in ("-i", d.dest)]
@@ -2300,7 +2363,7 @@ def save_torrent(data_b64, name):
         f.write(data)
     return path
 SAVED = ("id", "url", "folder", "given", "title", "dest", "name", "size", "done", "status", "error", "added", "conns", "format", "desc",
-         "limit", "on_done", "mirrors", "scheduled", "category", "selected", "expired", "post", "checksum", "verified")
+         "limit", "on_done", "mirrors", "scheduled", "category", "selected", "expired", "post", "checksum", "verified", "source")
 BUILTIN_CATS = ("Video", "Music", "Documents", "Compressed", "Programs", "Other")
 CAT_EXT = {
     "Video": ("mp4", "mkv", "webm", "avi", "mov", "flv", "m4v", "wmv", "3gp", "ts", "vtt", "srt", "ttml"),
@@ -2475,9 +2538,10 @@ class Manager:
         self.kick()
 
     def add(self, url, folder, headers, kind=None, streams=(), title=None, later=False, conns=None,
-            format=None, desc="", filename=None, mirrors=(), post=None, response=None):
+            format=None, desc="", filename=None, mirrors=(), post=None, response=None, source=""):
         d = make(url, folder, headers, kind, streams, title)
         d.conns, d.format, d.desc = conns or CONNS, format, desc
+        d.source = source if type(d) is Download else ""
         d.post, d._response = post, response  # form download: set before it can start
         d.mirrors = [m for m in mirrors if m != d.url] if type(d) is Download else []  # mirrors: plain files only
         if filename:  # "Save As" from the dialog wins over the site's title
@@ -3236,10 +3300,16 @@ def open_dialog(spec):
     return did
 
 
+def source_link(body):
+    """The address the browser was redirected from, as the extension sends it ("" = there was no redirect)."""
+    u = str(body.get("source") or "")
+    return u if u.startswith(("http://", "https://")) else ""
+
+
 def dialog_spec(body, headers, streams):
     """Name, size, type and category for the dialog, from the browser's request."""
     url, item, kind = str(body.get("url")), body.get("item") or {}, body.get("kind")
-    spec = {"headers": headers, "streams": streams, "kind": kind, "format": None, "size": None, "page": url,
+    spec = {"headers": headers, "streams": streams, "kind": kind, "format": None, "size": None, "page": url, "source": "",
             "size_approx": bool(item.get("size_approx"))}
     if str(item.get("sub_url", "")).startswith(("http://", "https://")):  # subtitles: a plain little file
         spec.update(url=item["sub_url"], kind="file", ext=str(item.get("ext") or "vtt"))
@@ -3261,7 +3331,7 @@ def dialog_spec(body, headers, streams):
         spec.update(url=url, format=item.get("format"), size=item.get("size"), ext=str(item.get("ext") or "mp4"))
         name = f"{clean(body.get('title') or 'video')}.{spec['ext']}"
     else:  # a file the browser was about to download: ask its server for name and size, like IDM does
-        spec.update(url=url, kind="file")
+        spec.update(url=url, kind="file", source=source_link(body))
         try:
             _, name, spec["size"], _ = probe(url, {**UA, **headers})
         except Exception:

@@ -47,6 +47,9 @@ async function download(overrides = {}) {
   await download();
   assert.ok(requests[0].url.endsWith('/downloads'));
   assert.equal(operations[1][0], 'cancel');
+  assert.equal(requests[0].body.source, undefined, 'no redirect, no source');
+  await download({ url: 'https://site.example/get?id=1', finalUrl: 'https://cdn.example/a.zip?sig=x' });
+  assert.equal(requests[0].body.source, 'https://site.example/get?id=1', 'the redirecting address, to renew an expired link');
   await download({ filename: 'image.jpg' });
   assert.deepEqual(operations, [], 'excluded file types stay in the browser');
   await download({ totalBytes: 100 });

@@ -365,7 +365,7 @@ class API(BaseHTTPRequestHandler):
             F.settings(recent=[folder] + [r for r in s.get("recent", []) if r != folder][:7])  # Save As history
             later = bool(body.get("later"))
             d = F.M.add(spec["url"], folder, spec["headers"], spec["kind"], spec["streams"], None, later, F.CONNS,
-                      spec["format"], str(body.get("desc") or ""), filename)
+                      spec["format"], str(body.get("desc") or ""), filename, source=spec.get("source") or "")
             d.category = cat
             if "auto_extract" in body:
                 d.auto_extract = bool(body["auto_extract"])
@@ -506,7 +506,7 @@ class API(BaseHTTPRequestHandler):
             d = F.M.add(url, folder, headers, body.get("kind"), streams,
                       body.get("title"), bool(body.get("later")), conns,
                       body.get("format") or None, str(body.get("desc") or ""), body.get("filename") or None, mirrors,
-                      post, response)
+                      post, response, F.source_link(body))
             d.category, d.checksum = cat, checksum or d.checksum
             if not body.get("quiet"):  # quiet: "Download all" / the site grabber add many at once: no pile of pop-ups
                 F.notify("Download started", body.get("filename") or d.name or urllib.parse.urlparse(url).hostname or url)

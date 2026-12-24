@@ -370,6 +370,7 @@ except urllib.error.URLError as e:
 # continues it, keeping what was already downloaded, and the result is byte-exact
 with tempfile.TemporaryDirectory() as d:
     allowed["token"] = "old"
+    fastdl.Download.RENEW_WAITS = (0,)  # no waiting for a refusal that never ends
     m = fastdl.Manager()
     exp = m.add(f"{base}/exp/old/file.bin", d, {"Referer": "https://example.com/page"})
     while exp.done < 400_000:

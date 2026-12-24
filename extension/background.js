@@ -321,6 +321,8 @@ async function takeOver(item, early) {
   const size = item.fileSize > 0 ? item.fileSize : item.totalBytes;
   if (suffix && o.skip_types.split(" ").includes(suffix)) return false;
   if (o.skip_smaller_mb > 0 && size > 0 && size < o.skip_smaller_mb * 1048576) return false;
+  // the address that redirected here: FastDL asks it for a newly signed link when this one expires
+  const extra = /^https?:/.test(item.url) && item.url !== url ? { source: item.url } : {};
   if (!early) await ext.downloads.pause(item.id).catch(() => {});
   try {
     let taken;
@@ -333,10 +335,10 @@ async function takeOver(item, early) {
     } else if (item.mime === "application/x-bittorrent") {
       taken = await send(url, item.referrer, "torrent"); // torrents go straight in
     } else if (o.ask_browser) { // like IDM: the Download File Info window asks first, then handles Start / Later / Cancel
-      const r = await api("/dialog", { ...(await browserHeaders(url, item.referrer)), kind: "file" });
-      taken = r.ok && (r.window || (await send(url, item.referrer, "file"))); // no app window: just download it
+      const r = await api("/dialog", { ...(await browserHeaders(url, item.referrer)), kind: "file", ...extra });
+      taken = r.ok && (r.window || (await send(url, item.referrer, "file", extra))); // no app window: just download it
     } else {
-      taken = await send(url, item.referrer, "file"); // Options: don't ask, download straight away
+      taken = await send(url, item.referrer, "file", extra); // Options: don't ask, download straight away
     }
     if (taken) {
       await ext.downloads.cancel(item.id);
