@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 import fastdl
+fastdl.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "settings.json")  # never the user's real settings
 
 SIZE = 12 * (1 << 20)
 DATA = bytes((i * 31 + 7) % 251 for i in range(SIZE))

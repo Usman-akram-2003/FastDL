@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import fastdl
+fastdl.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "settings.json")  # never the user's real settings
 
 DATA = os.urandom(6_000_000)
 BUDGET = 1_500_000  # bytes a signed link serves before it expires
@@ -117,6 +118,7 @@ class LinkRenewal(unittest.TestCase):
     def test_a_connection_limit_is_not_an_expired_link(self):
         for kind in ("limited", "limited-silent"):
             self.srv.refused = 0
+            fastdl.settings(host_conns={})  # FastDL remembers a site's limit: forget it between the two
             d = fastdl.Download(f"{self.base}/{kind}/{kind}.bin", self.tmp.name, conns=12)
             d.range_cap = 250_000
             with patch.object(d, "_refresh_link", side_effect=d._refresh_link) as renew:
@@ -124,8 +126,14 @@ class LinkRenewal(unittest.TestCase):
             self.check(d)
             if kind == "limited":
                 renew.assert_not_called()  # it said why: the link is fine
+                self.assertLess(d.conns, 12, "and FastDL opened fewer")
             self.assertGreater(self.srv.refused, 0, "the server did refuse")
-            self.assertLess(d.conns, 12, "and FastDL opened fewer")
+
+    def test_a_finished_download_does_not_fail_over_a_hint(self):
+        d = fastdl.Download(f"{self.base}/plain/hint.bin", self.tmp.name)
+        with patch.object(fastdl, "learn_conns", side_effect=PermissionError("the antivirus has settings.json")):
+            d.run()
+        self.check(d)
 
     def test_a_full_site_is_named_not_called_expired(self):
         self.srv.allow = 0  # other downloads use up every connection

@@ -1116,7 +1116,10 @@ class Download:
             started = self.conns
             self._multi(sources, part, meta)
             if not self.stop.is_set():
-                learn_conns(site, started, self._stable or self.conns)
+                try:
+                    learn_conns(site, started, self._stable or self.conns)
+                except OSError as e:  # only a hint for next time: the file itself is complete
+                    print("settings:", e)
         else:
             self._single(url, part)
         if not self.stop.is_set():
@@ -2996,7 +2999,9 @@ def settings(**changes):
                 with open(path, encoding="utf-8") as f:
                     loaded = json.load(f)
                 s = loaded if isinstance(loaded, dict) else {}
-            except (OSError, ValueError):
+            except (OSError, ValueError) as e:
+                if changes and isinstance(e, OSError) and not isinstance(e, FileNotFoundError):
+                    raise  # it exists but can't be read right now: saving over it would lose every other setting
                 s = {}
             _SETTINGS_CACHE[:] = [sig[0], sig[1], sig[2], copy.deepcopy(s)]
         if changes:
@@ -3004,7 +3009,14 @@ def settings(**changes):
             os.makedirs(os.path.dirname(path) or HOME, exist_ok=True)
             with open(path + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(s, f, indent=2)
-            os.replace(path + ".tmp", path)  # all or nothing, never half a file
+            for n in range(10):
+                try:
+                    os.replace(path + ".tmp", path)  # all or nothing, never half a file
+                    break
+                except PermissionError:  # an antivirus or backup has it open for a moment
+                    if n == 9:
+                        raise
+                    time.sleep(0.05)
             try:
                 st = os.stat(path)
                 _SETTINGS_CACHE[:] = [path, st.st_mtime_ns, st.st_size, copy.deepcopy(s)]
