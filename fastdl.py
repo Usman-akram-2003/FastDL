@@ -627,8 +627,32 @@ HTTP_ERRORS = {
 }
 
 
+def site_says(e):
+    """The site's own words for refusing, when it gives them as JSON ({"value": "max_concurrent_downloads", "message":
+    "You have reached ..."}): (all of it, the sentence to show)."""
+    if not isinstance(e, urllib.error.HTTPError):
+        return "", ""
+    if not hasattr(e, "said"):
+        try:
+            d = json.loads(e.read(4096))
+            parts = [str(d[k]) for k in ("value", "code", "error", "message") if isinstance(d.get(k), str)]
+        except (OSError, ValueError, AttributeError, http.client.HTTPException):
+            parts = []
+        e.said = " ".join(parts), re.sub(r"\s+", " ", parts[-1]).strip()[:250] if parts else ""
+    return e.said
+
+
+def too_many(e):
+    """Refused because of too many connections or requests, not because the link is dead. Usually 429, but some sites
+    (pixeldrain) answer 403 and only say so in the text."""
+    return getattr(e, "code", None) == 429 or bool(re.search(
+        r"concurrent|simultaneous|too.many|maximum number|rate.?limit", site_says(e)[0], re.I))
+
+
 def link_expired(e):
     """403/410: what signed, time-limited download links answer once they run out."""
+    if too_many(e):
+        return False
     code = getattr(e, "code", None)
     if not isinstance(code, int):
         m = re.search(r"HTTP Error (\d{3})", str(e))
@@ -694,6 +718,8 @@ def friendly_error(e):
         m = re.search(r"HTTP Error (\d{3})", text)
         code = int(m.group(1)) if m else None
     if isinstance(code, int):
+        if code in (403, 429) and too_many(e) and site_says(e)[1]:
+            return f'The site allows no more connections right now. Wait a while, then press Start. It says: "{site_says(e)[1]}"'
         if code in HTTP_ERRORS:
             return HTTP_ERRORS[code]
         if code >= 500:
@@ -1351,8 +1377,12 @@ class Download:
                 yield r
             return
         if response.status >= 400:
+            try:
+                body = response.read(4096)  # why it refused (site_says)
+            except (OSError, http.client.HTTPException):
+                body = b""
             conn.close()
-            raise urllib.error.HTTPError(url, response.status, response.reason, response.headers, io.BytesIO())
+            raise urllib.error.HTTPError(url, response.status, response.reason, response.headers, io.BytesIO(body))
         finished = False
         try:
             yield response
@@ -1483,7 +1513,9 @@ class Download:
                     self.bad_sources.add(url)
                     row["info"] = "Mirror failed, switching server"
                     continue
-                if code and 400 <= code < 500 and code not in (408, 429):
+                # refused while the same link serves our other connections: a limit on connections, not a dead link
+                busy = too_many(e) or code == 403 and any(str(w.get("info", "")).startswith("Receiving") for w in self.workers)
+                if code and 400 <= code < 500 and code != 408 and not busy:
                     fails = 6  # 403/404/410: link expired or gone, retrying won't help
                 elif seg[0] > before:
                     fails = 0  # it was working, the connection just dropped

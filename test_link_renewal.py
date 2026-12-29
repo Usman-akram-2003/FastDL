@@ -4,6 +4,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -52,10 +53,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if kind == "busy" and s.left <= 0 and s.refusals > 0:  # a refusal that passes: the link itself is fine
                 s.refusals -= 1
                 return self.reply(403)
+            if kind in ("limited", "limited-silent"):  # 3 connections per visitor; "limited" says why, as pixeldrain does
+                if s.open >= s.allow:
+                    s.refused += 1
+                    return self.reply(403, b"" if kind != "limited" else b'{"success":false,"value":"max_concurrent_downloads",'
+                                      b'"message":"You have reached the maximum number of open download connections."}')
+                s.open += 1
             data = DATA[int(seg[1]) * 500_000:][:500_000] if seg else DATA
             rng = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
             a, b = (int(rng[1]), min(int(rng[2] or len(data)), len(data) - 1)) if rng else (0, len(data) - 1)
             s.left -= b - a + 1
+        if kind.startswith("limited"):
+            try:
+                time.sleep(0.15 if b > a else 0)
+                return self.reply(206, data[a:b + 1], Content_Range=f"bytes {a}-{b}/{len(data)}")
+            finally:
+                with self.lock:
+                    s.open -= 1
         if rng:
             self.reply(206, data[a:b + 1], Content_Range=f"bytes {a}-{b}/{len(data)}")
         else:
@@ -65,6 +79,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class LinkRenewal(unittest.TestCase):
     def setUp(self):
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.srv.open, self.srv.allow, self.srv.refused = 0, 3, 0
         self.srv.token, self.srv.left, self.srv.refusals, self.srv.seen = 0, BUDGET, 0, []
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.srv.server_port}"
@@ -98,6 +113,26 @@ class LinkRenewal(unittest.TestCase):
         self.check(d)
         self.assertGreaterEqual(self.srv.token, 4, "one renewal isn't enough for this file")
         self.assertFalse([p for p, c in self.srv.seen if p.startswith("/sign/") and c], "cookies stay with their site")
+
+    def test_a_connection_limit_is_not_an_expired_link(self):
+        for kind in ("limited", "limited-silent"):
+            self.srv.refused = 0
+            d = fastdl.Download(f"{self.base}/{kind}/{kind}.bin", self.tmp.name, conns=12)
+            d.range_cap = 250_000
+            with patch.object(d, "_refresh_link", side_effect=d._refresh_link) as renew:
+                d.run()
+            self.check(d)
+            if kind == "limited":
+                renew.assert_not_called()  # it said why: the link is fine
+            self.assertGreater(self.srv.refused, 0, "the server did refuse")
+            self.assertLess(d.conns, 12, "and FastDL opened fewer")
+
+    def test_a_full_site_is_named_not_called_expired(self):
+        self.srv.allow = 0  # other downloads use up every connection
+        d = fastdl.Download(f"{self.base}/limited/full.bin", self.tmp.name)
+        d.run()
+        self.assertEqual((d.status, d.expired), ("error", False))
+        self.assertIn("maximum number of open download connections", d.error)
 
     def test_link_that_stays_dead_ends_with_an_error(self):
         d = fastdl.Download(f"{self.base}/signed/0/file.bin", self.tmp.name, conns=2)
