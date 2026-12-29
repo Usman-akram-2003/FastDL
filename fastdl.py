@@ -3339,8 +3339,10 @@ def file_identity(path):
           "$v = [Diagnostics.FileVersionInfo]::GetVersionInfo($env:F); "
           "@{status = [string]$s.Status; signer = [string]$s.SignerCertificate.Subject; "
           "version = \"$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)\"} | ConvertTo-Json -Compress")
+    # started from PowerShell 7, FastDL inherits its module folders, and Windows PowerShell can't load the signature check from those
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
     try:
-        r = subprocess.run([POWERSHELL, "-NoProfile", "-Command", ps], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "F": path},
+        r = subprocess.run([POWERSHELL, "-NoProfile", "-Command", ps], capture_output=True, text=True, encoding="utf-8", env={**env, "F": path},
                            timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return json.loads(r.stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired):

@@ -189,7 +189,13 @@ class Updates(unittest.TestCase):
         self.assertIn("signed", self.verdict(unsigned, unsigned, "CN=FastDL")[0], "once signed, always signed")
 
     def test_reading_a_real_file(self):
-        who = fastdl.file_identity(fastdl.POWERSHELL)
+        with tempfile.TemporaryDirectory() as ps7:  # as when started from PowerShell 7: its modules come first and don't load
+            module = os.path.join(ps7, "Microsoft.PowerShell.Security")
+            os.makedirs(module)
+            with open(os.path.join(module, "Microsoft.PowerShell.Security.psd1"), "w") as f:
+                f.write("@{ModuleVersion='7.0.0.0'; PowerShellVersion='7.0'; CmdletsToExport='Get-AuthenticodeSignature'}")
+            with patch.dict(os.environ, {"PSModulePath": ps7}):
+                who = fastdl.file_identity(fastdl.POWERSHELL)
         self.assertEqual(who["status"], "Valid")
         self.assertIn("Microsoft", who["signer"])
         self.assertRegex(who["version"], r"^10\.0\.")
